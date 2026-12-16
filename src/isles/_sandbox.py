@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Mapping
 from dataclasses import asdict
@@ -316,6 +317,17 @@ class AsyncSandbox:
     async def start(self) -> AsyncSandbox:
         """Start a stopped sandbox. It receives its current variables and secrets."""
         await self._call("POST", "/start")
+        return await self._started()
+
+    async def _started(self) -> AsyncSandbox:
+        """Wait for an archived sandbox that takes longer to start than one request may."""
+        if self._info.state != "starting":
+            return self
+        while self._info.state == "starting":
+            await asyncio.sleep(1)
+            await self.refresh()
+        if self._info.state == "stopped":
+            raise IslesError("unavailable", f"sandbox {self._info.name} did not start: try again", 503)
         return self
 
     async def sleep(self) -> AsyncSandbox:

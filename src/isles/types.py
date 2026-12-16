@@ -129,6 +129,8 @@ class SandboxInfo:
     node: NodeAccess | None = None
     """Absent if the API key lacks `sandboxes:use`."""
     desktop_url: str | None = None
+    archived: bool = False
+    """True after 7 days or more stopped: the next `start` takes longer."""
 
 
 @dataclass(slots=True)
@@ -145,17 +147,18 @@ class Snapshot:
 @dataclass(slots=True)
 class SandboxUsage:
     count: int
-    limit: int
     units: int
-    units_limit: int | None
+    limit: int | None = None
+    """The limits are None if the API key is limited to some sandboxes or environments."""
+    units_limit: int | None = None
 
 
 @dataclass(slots=True)
 class SnapshotUsage:
     count: int
-    limit: int
     stored_bytes: int
-    stored_bytes_limit: int
+    limit: int | None = None
+    stored_bytes_limit: int | None = None
 
 
 @dataclass(slots=True)

@@ -168,7 +168,7 @@ class AsyncIsles:
             data = await self._request("POST", "/v1/sandboxes", body)
         else:
             data = await self._request("PUT", f"/v1/sandboxes/{path_part(name)}", body)
-        return AsyncSandbox(self, load(SandboxInfo, data))
+        return await AsyncSandbox(self, load(SandboxInfo, data))._started()
 
     async def get(self, name: str) -> AsyncSandbox:
         """Return an existing sandbox. Raises `not_found` if it does not exist."""
