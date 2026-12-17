@@ -131,6 +131,8 @@ class SandboxInfo:
     desktop_url: str | None = None
     archived: bool = False
     """True after 7 days or more stopped: the next `start` takes longer."""
+    delete_at: str | None = None
+    """When it is deleted if it is not started. None unless it is stopped."""
 
 
 @dataclass(slots=True)
