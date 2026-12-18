@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import builtins
 import os
+from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from types import TracebackType
 from typing import Any, Literal
@@ -24,6 +25,7 @@ from ._resources import (
 )
 from ._sandbox import AsyncSandbox, egress_body, metrics_params
 from ._version import __version__
+from .control import AsyncControl
 from .types import (
     ApiKey,
     Billing,
@@ -72,6 +74,7 @@ class AsyncIsles:
         self.api_url = require_https((api_url or _env("ISLES_API_URL") or DEFAULT_API_URL).rstrip("/"), "the API URL")
         self._timeout = timeout
         self._client = http_client
+        self.api = AsyncControl(self._request)
         self._own_client = http_client is None
         self.env = AsyncEnv(self, lambda: "/v1/environments/default/env")
         """The variables and secrets of the default environment, which every sandbox receives."""
@@ -134,8 +137,15 @@ class AsyncIsles:
             code = detail.get("code") if isinstance(detail, dict) else None
             message = detail.get("message") if isinstance(detail, dict) else None
             raise IslesError(
-                code or "http_error", message or text.strip() or response.reason_phrase, response.status_code
+                code or "http_error",
+                message or text.strip() or response.reason_phrase,
+                response.status_code,
+                request_id=detail.get("request_id") if isinstance(detail, dict) else None,
+                retry_after=detail.get("retry_after") if isinstance(detail, dict) else None,
+                units_limit=detail.get("units_limit") if isinstance(detail, dict) else None,
             )
+        if data is None:
+            raise IslesError("invalid_response", "expected a JSON response", response.status_code)
         return data
 
     async def sandbox(
@@ -289,7 +299,18 @@ class AsyncIsles:
         """Remove an SSH key. It stops working immediately."""
         await self._request("DELETE", f"/v1/ssh-keys/{path_part(id)}")
 
+    async def iterate(self, *, after: str | None = None, limit: int = 100) -> AsyncIterator[AsyncSandbox]:
+        while True:
+            page = await self.api.list_sandboxes(query={"limit": limit, **({"after": after} if after else {})})
+            for record in page["sandboxes"]:
+                yield AsyncSandbox(self, load(SandboxInfo, record))
+            cursor = page.get("next")
+            if not cursor:
+                return
+            if after and cursor <= after:
+                raise IslesError("invalid_response", "sandbox cursor did not advance")
+            after = cursor
+
     async def list(self) -> builtins.list[AsyncSandbox]:
-        """Return every sandbox of the organization, oldest first."""
-        data = await self._request("GET", "/v1/sandboxes")
-        return [AsyncSandbox(self, info) for info in load(list[SandboxInfo], data["sandboxes"])]
+        """List all accessible sandboxes in name order."""
+        return [sandbox async for sandbox in self.iterate()]

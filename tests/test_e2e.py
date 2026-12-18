@@ -1,8 +1,4 @@
-"""End-to-end test against a real API. Runs only with ISLES_E2E=1 and ISLES_API_KEY set.
-
-It creates two sandboxes, an environment, a connection, an API key and an SSH key under a name made
-for this run, and removes them at the end. It never removes anything it did not create.
-"""
+"""Exercise a disposable loopback stack with ISLES_E2E=1 and a dedicated API key."""
 
 from __future__ import annotations
 
@@ -15,6 +11,7 @@ import sys
 import time
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -23,6 +20,20 @@ from isles import AsyncIsles, ExecError, Isles, IslesError, Sandbox, quote
 from isles.types import Egress, HttpsPort, RawPort
 
 pytestmark = pytest.mark.skipif(os.environ.get("ISLES_E2E") != "1", reason="set ISLES_E2E=1 to run against the API")
+
+
+@pytest.fixture(scope="module", autouse=True)
+def disposable_stack() -> None:
+    target = urlsplit(os.environ.get("ISLES_API_URL", ""))
+    if (
+        os.environ.get("ISLES_DISPOSABLE_STACK") != "1"
+        or not os.environ.get("ISLES_API_KEY")
+        or target.scheme not in {"http", "https"}
+        or target.hostname not in {"127.0.0.1", "localhost", "::1"}
+        or target.username is not None
+    ):
+        pytest.fail("Use ISLES_DISPOSABLE_STACK=1 with a loopback API URL and an isolated API key")
+
 
 NAME = f"py-sdk-e2e-{secrets.token_hex(4)}"
 FORK = f"{NAME}-fork"
@@ -152,15 +163,18 @@ def lifecycle(box: Sandbox, client: Isles, cleanups: list[Callable[[], None]]) -
     assert copy.read_text("/work/state.txt") == "before fork"
     copy.delete()
 
+    box.write("/dev/shm/transient", "memory")
     box.stop()
     assert box.state == "stopped"
     box.start()
     assert box.state == "running"
-    box.run(["kill", "-0", pid]).wait()
-
+    assert box.read_text("/work/state.txt") == "before fork"
+    with pytest.raises(IslesError):
+        box.read("/dev/shm/transient")
+    box.write("/dev/shm/transient", "awake")
     box.sleep()
-    assert box.state == "asleep"
-    box.run(["kill", "-0", pid]).wait()
+    assert box.state == "sleeping"
+    assert box.read_text("/dev/shm/transient") == "awake"
     assert box.refresh().state == "running"
 
 
@@ -239,7 +253,7 @@ def errors(client: Isles) -> None:
     assert caught.value.status == 401
 
 
-def test_production() -> None:
+def test_disposable_stack() -> None:
     client = Isles()
     cleanups: list[Callable[[], None]] = []
     try:

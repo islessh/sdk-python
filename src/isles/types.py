@@ -5,19 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal, TypeAlias, TypedDict
 
-SandboxState = Literal[
-    "creating",
-    "running",
-    "stopping",
-    "stopped",
-    "asleep",
-    "starting",
-    "moving",
-    "failed",
-    "unreachable",
-    "recovering",
-    "lost",
-]
+from .control import Health as Health
+from .control import Operation as Operation
+from .control import State
+
+SandboxState: TypeAlias = State
 
 Permission = Literal[
     "sandboxes:read",
@@ -106,11 +98,24 @@ class NodeAccess:
 
 
 @dataclass(slots=True)
+class AbuseHold:
+    id: str
+    reason: str
+    review_required: bool
+
+
+@dataclass(slots=True)
 class SandboxInfo:
     """A sandbox as the API returns it. HTTPS ports are at `<name>--<port>.<domain>`."""
 
     name: str
+    id: str
+    revision: int
     state: SandboxState
+    health: Health
+    operation: Operation | None
+    operation_id: str | None
+    inactive_since: str | None
     host: str
     url_token: str | None = field(repr=False)
     ports: list[Port]
@@ -123,16 +128,18 @@ class SandboxInfo:
     created_at: str
     environment: str
     spend_cap_micros: int | None
-    stopped_for: Literal["balance", "cap"] | None
+    stopped_for: str | None
     environment_outdated: bool = False
     """True if the sandbox's environment or `default` changed since the sandbox last started."""
     node: NodeAccess | None = None
     """Absent if the API key lacks `sandboxes:use`."""
     desktop_url: str | None = None
     archived: bool = False
-    """True after 7 days or more stopped: the next `start` takes longer."""
+    """True when the sandbox must be fetched from archive storage."""
     delete_at: str | None = None
-    """When it is deleted if it is not started. None unless it is stopped."""
+    """Earliest scheduled deletion under the inactive retention policy."""
+    abuse_hold: AbuseHold | None = None
+    """Present while networking is paused."""
 
 
 @dataclass(slots=True)
@@ -143,6 +150,7 @@ class Snapshot:
     stored: bool
     """True once the snapshot is in storage. Any node can then use it."""
     stored_bytes: int | None
+    billed_bytes: int | None
     size: int
 
 
@@ -232,6 +240,7 @@ class UsageDays:
     from_: str = field(metadata={"json": "from"})
     to: str
     time_zone: str
+    estimate: bool
     days: list[UsageDay]
     sandboxes: list[UsageDaySandbox]
     compute: ComputeTotal
@@ -443,6 +452,7 @@ class EnvironmentDiff:
 
 @dataclass(slots=True)
 class GitHubInstallation:
+    admin: bool
     installation_id: int
     account: str
     repositories: list[str]
@@ -522,6 +532,7 @@ class GitHubInstall:
 class Repository:
     name: str
     private: bool
+    access: str
 
 
 @dataclass(slots=True)

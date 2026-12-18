@@ -4,7 +4,7 @@ import asyncio
 import time
 from collections.abc import Mapping
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote
 
 import httpx
@@ -18,9 +18,11 @@ from ._shell import Argv, Template
 from .types import (
     Egress,
     EgressParam,
+    Health,
     MetricKind,
     MetricsRange,
     NodeAccess,
+    Operation,
     Port,
     SandboxInfo,
     SandboxMetrics,
@@ -80,6 +82,14 @@ class AsyncSandbox:
         return self._info.name
 
     @property
+    def health(self) -> Health:
+        return self._info.health
+
+    @property
+    def operation(self) -> Operation | None:
+        return self._info.operation
+
+    @property
     def state(self) -> SandboxState:
         """The state as of the last API call for this sandbox. `refresh()` updates it."""
         return self._info.state
@@ -105,7 +115,13 @@ class AsyncSandbox:
         return f"/v1/sandboxes/{path_part(self._info.name)}"
 
     async def _call(self, method: str, suffix: str = "", body: Any = None) -> SandboxInfo:
-        self._info = load(SandboxInfo, await self._client._request(method, self._path + suffix, body))
+        response = await self._client._request(method, self._path + suffix, body)
+        current = load(SandboxInfo, response)
+        if current.id != self._info.id:
+            await self._connection.close()
+            raise IslesError("replaced", "the original sandbox was deleted")
+        if current.revision >= self._info.revision:
+            self._info = current
         return self._info
 
     async def _access(self, refresh: bool) -> NodeAccess:
@@ -249,7 +265,7 @@ class AsyncSandbox:
     ) -> httpx.Response:
         """Send a request to the sandbox's node.
 
-        The sandbox can move to another node while its token is still valid. An unreachable node or a
+        The sandbox can move to another node while its token is still valid. An unreachable node on a read or a
         401 (the sandbox is not on that node, or the token expired) gets one retry with fresh access.
         """
         http = self._client._http()
@@ -267,7 +283,7 @@ class AsyncSandbox:
                     follow_redirects=False,
                 )
             except httpx.TransportError as error:
-                if attempt == 0:
+                if attempt == 0 and method == "GET":
                     attempt += 1
                     continue
                 raise IslesError("unreachable", f"could not reach the sandbox's node: {error}") from error
@@ -309,7 +325,7 @@ class AsyncSandbox:
         return [AsyncSandbox(self._client, info) for info in load(list[SandboxInfo], data["sandboxes"])]
 
     async def stop(self) -> AsyncSandbox:
-        """Freeze the sandbox and free its memory. `start()` resumes every process where it was."""
+        """Shut down the sandbox. Its disk survives, and the next start boots a new guest."""
         await self._connection.close()
         await self._call("POST", "/stop")
         return self
@@ -319,15 +335,37 @@ class AsyncSandbox:
         await self._call("POST", "/start")
         return await self._started()
 
+    async def resize(self, size: Literal[1, 2, 4, 8], *, restart: bool = False) -> AsyncSandbox:
+        """Change CPU and memory. Each unit provides 2 vCPUs and 4 GiB of memory.
+
+        A stopped sandbox stays stopped. For a running or sleeping sandbox, use
+        `restart=True` to end its processes and restart with the same disk.
+        """
+        if type(size) is not int or size not in (1, 2, 4, 8) or not isinstance(restart, bool):
+            raise IslesError("invalid", "Expected size 1, 2, 4 or 8 and a boolean restart flag")
+        previous = self.info.size
+        await self._call("PATCH", "", {"size": size, "restart": restart})
+        if self.info.size != previous:
+            await self._connection.close()
+        return await self._started()
+
     async def _started(self) -> AsyncSandbox:
-        """Wait for an archived sandbox that takes longer to start than one request may."""
-        if self._info.state != "starting":
+        if self.operation not in {"start", "restore", "create"}:
             return self
-        while self._info.state == "starting":
-            await asyncio.sleep(1)
-            await self.refresh()
-        if self._info.state == "stopped":
-            raise IslesError("unavailable", f"sandbox {self._info.name} did not start: try again", 503)
+
+        async def poll() -> None:
+            interval = 0.1
+            while self.operation in {"start", "restore", "create"}:
+                await asyncio.sleep(interval)
+                await self.refresh()
+                interval = min(1.0, interval * 2)
+
+        try:
+            await asyncio.wait_for(poll(), 90)
+        except asyncio.TimeoutError as error:
+            raise IslesError("timeout", "sandbox startup deadline exceeded") from error
+        if self.state != "running" or self.health != "healthy":
+            raise IslesError("unavailable", f"sandbox {self.name} failed to start", 503)
         return self
 
     async def sleep(self) -> AsyncSandbox:
@@ -335,7 +373,7 @@ class AsyncSandbox:
         await self._connection.close()
         await self._node("POST", "/v1/sleep")
         # The node answers once the sandbox is asleep. The API learns of it a moment later.
-        self._info.state = "asleep"
+        self._info.state = "sleeping"
         return self
 
     async def metrics(

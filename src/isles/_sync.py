@@ -16,6 +16,7 @@ from ._portal import portal
 from ._resources import OMIT, AsyncAgents, AsyncConnections, AsyncDesktop, AsyncEnv, AsyncEnvironment, Omit
 from ._sandbox import AsyncSandbox
 from ._shell import Argv, Template
+from .control import Control
 from .types import (
     Agent,
     AgentModels,
@@ -34,10 +35,12 @@ from .types import (
     EnvironmentVersion,
     Exit,
     GitHubInstall,
+    Health,
     Ledger,
     MetricKind,
     Metrics,
     MetricsRange,
+    Operation,
     Permission,
     Port,
     Repository,
@@ -492,6 +495,14 @@ class Sandbox:
         return self._inner.name
 
     @property
+    def health(self) -> Health:
+        return self._inner.info.health
+
+    @property
+    def operation(self) -> Operation | None:
+        return self._inner.info.operation
+
+    @property
     def state(self) -> SandboxState:
         """The state as of the last API call for this sandbox. `refresh()` updates it."""
         return self._inner.state
@@ -644,13 +655,18 @@ class Sandbox:
         return [Sandbox(copy) for copy in portal.call(self._inner.fork(copies))]
 
     def stop(self) -> Sandbox:
-        """Freeze the sandbox and free its memory. `start()` resumes every process where it was."""
+        """Shut down the sandbox. Its disk survives, and the next start boots a new guest."""
         portal.call(self._inner.stop())
         return self
 
     def start(self) -> Sandbox:
         """Start a stopped sandbox. It receives its current variables and secrets."""
         portal.call(self._inner.start())
+        return self
+
+    def resize(self, size: Literal[1, 2, 4, 8], *, restart: bool = False) -> Sandbox:
+        """Resize a stopped sandbox, or pass `restart=True` to end processes and restart an active one."""
+        portal.call(self._inner.resize(size, restart=restart))
         return self
 
     def sleep(self) -> Sandbox:
@@ -710,6 +726,7 @@ class Isles:
     ) -> None:
         self._inner = AsyncIsles(api_key, api_url, timeout=timeout)
         portal.track(self._inner)
+        self.api = Control(lambda method, path, body: portal.call(self._inner._request(method, path, body)))
         self.env = Env(self._inner.env)
         """The variables and secrets of the default environment, which every sandbox receives."""
         self.connections = Connections(self._inner.connections)
@@ -862,8 +879,12 @@ class Isles:
         """Remove an SSH key. It stops working immediately."""
         portal.call(self._inner.remove_ssh_key(id))
 
+    def iterate(self, *, after: str | None = None, limit: int = 100) -> Generator[Sandbox, None, None]:
+        for item in portal.iterate(self._inner.iterate(after=after, limit=limit)):
+            yield Sandbox(item)
+
     def list(self) -> builtins.list[Sandbox]:
-        """Return every sandbox of the organization, oldest first."""
+        """List all accessible sandboxes in name order."""
         return [Sandbox(box) for box in portal.call(self._inner.list())]
 
 

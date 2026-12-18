@@ -41,15 +41,26 @@ OMIT = Omit()
 
 
 def path_part(value: str) -> str:
+    if value in ("", ".", ".."):
+        raise IslesError("invalid", "invalid URL path component")
     return quote(value, safe="")
 
 
 def require_https(url: str, what: str) -> str:
     """Return the URL if credentials sent to it are encrypted. Plain HTTP passes only for this computer."""
     parts = urlsplit(url)
-    if parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in ("localhost", "127.0.0.1", "::1")):
-        return url
-    raise IslesError("invalid", f"{what} must be an https URL, not {parts.scheme or 'no scheme'}://{parts.hostname}")
+    local = parts.hostname in ("localhost", "127.0.0.1", "::1")
+    if (
+        parts.hostname
+        and not parts.username
+        and not parts.password
+        and not parts.query
+        and not parts.fragment
+        and parts.path in ("", "/")
+        and (parts.scheme == "https" or (parts.scheme == "http" and local))
+    ):
+        return url.rstrip("/")
+    raise IslesError("invalid", f"{what} requires an https origin or localhost")
 
 
 def given(**fields: Any) -> dict[str, Any]:

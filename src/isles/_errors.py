@@ -11,7 +11,19 @@ class IslesError(Exception):
     status: int
     """The HTTP status, or 0 if no response arrived."""
 
-    def __init__(self, code: str, message: str, status: int = 0) -> None:
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        status: int = 0,
+        *,
+        request_id: str | None = None,
+        retry_after: int | None = None,
+        units_limit: int | None = None,
+    ) -> None:
+        self.request_id = request_id
+        self.retry_after = retry_after
+        self.units_limit = units_limit
         super().__init__(message)
         self.code = code
         self.status = status

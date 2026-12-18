@@ -212,3 +212,73 @@ def test_sync_client_runs_the_same_calls():
         assert box.state == "running"
         assert box.refresh().name == "web"
     assert [request.method for request in api.requests] == ["PUT", "GET"]
+
+
+def test_resize_stopped_keeps_identity_and_hold():
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/v1/sandboxes/web"
+        size = 2 if request.method == "PATCH" else 1
+        hold = {"id": "hold", "reason": "flood", "review_required": False}
+        return httpx.Response(200, json=sandbox_json(state="stopped", size=size, revision=size, abuse_hold=hold))
+
+    api = Api(respond)
+    with Isles("key", "https://api.test") as isles:
+        isles._inner._client = httpx.AsyncClient(transport=httpx.MockTransport(api))
+        box = isles.get("web")
+        assert box.resize(2) is box
+        assert box.state == "stopped" and box.info.size == 2
+        assert box.info.abuse_hold and box.info.abuse_hold.reason == "flood"
+        with pytest.raises(IslesError, match="Expected size"):
+            box.resize(3)  # type: ignore[arg-type]
+    assert [r.method for r in api.requests] == ["GET", "PATCH"]
+    assert api.body() == {"size": 2, "restart": False}
+
+
+def test_async_resize_requires_restart_and_waits_for_boot():
+    def respond(request: httpx.Request) -> httpx.Response:
+        if len(api.requests) == 1:
+            return httpx.Response(200, json=sandbox_json(state="sleeping"))
+        if request.method == "GET":
+            return httpx.Response(200, json=sandbox_json(revision=3, size=4))
+        if not api.body()["restart"]:
+            return httpx.Response(409, json={"error": {"code": "wrong_state", "message": "stop first"}})
+        return httpx.Response(200, json=sandbox_json(state="stopped", operation="start", revision=2, size=4))
+
+    api = Api(respond)
+
+    async def go() -> None:
+        box = await client(api).get("web")
+        with pytest.raises(IslesError, match="stop first"):
+            await box.resize(4)
+        assert box.info.size == 1
+        assert await box.resize(4, restart=True) is box
+        assert box.state == "running" and box.info.size == 4
+
+    run(go())
+    assert [r.method for r in api.requests] == ["GET", "PATCH", "PATCH", "GET"]
+    assert api.body(2) == {"size": 4, "restart": True}
+
+
+def test_cursor_paging_and_typed_lifecycle():
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("after") == "a":
+            return httpx.Response(200, json={"sandboxes": [sandbox_json("b", state="sleeping")]})
+        first = sandbox_json("a", operation="move", operation_id="transfer")
+        return httpx.Response(200, json={"sandboxes": [first], "next": "a"})
+
+    api = Api(respond)
+    first, second = run(client(api).list())
+    assert first.operation == "move"
+    assert first.info.operation_id == "transfer"
+    assert second.name == "b" and second.state == "sleeping" and second.health == "healthy"
+    assert len(api.requests) == 2
+
+
+def test_request_diagnostics_from_generated_client():
+    def respond(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, json={"error": {"code": "rate_limited", "request_id": "log1", "retry_after": 4}})
+
+    with pytest.raises(IslesError) as error:
+        run(client(Api(respond)).api.get_sandbox(name="project"))
+    assert error.value.request_id == "log1"
+    assert error.value.retry_after == 4

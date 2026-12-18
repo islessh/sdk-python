@@ -17,7 +17,13 @@ from isles import AsyncIsles
 def sandbox_json(name: str = "web", node_url: str = "http://127.0.0.1:9", **extra: Any) -> dict[str, Any]:
     info: dict[str, Any] = {
         "name": name,
+        "id": f"machine-{name}",
         "state": "running",
+        "revision": 1,
+        "operation": None,
+        "operation_id": None,
+        "health": "healthy",
+        "inactive_since": None,
         "host": f"{name}.isles.run",
         "url_token": "tok/en",
         "ports": [],

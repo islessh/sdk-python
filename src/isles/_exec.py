@@ -57,7 +57,7 @@ class AsyncProcess:
     def __init__(self, connection: Connection, stream: int, on_stdout: Listener | None, on_stderr: Listener | None):
         loop = asyncio.get_running_loop()
         self.process_id = 0
-        self.last_seq = 0
+        self.last_seq = -1
         self._connection = connection
         self._stream = stream
         self._on_stdout = on_stdout
@@ -156,12 +156,17 @@ class Connection:
         def message(stream: int) -> dict[str, Any]:
             return {"op": "attach", "id": stream, "process": process_id, "from_seq": from_seq}
 
-        return await self._begin(on_stdout, on_stderr, message)
+        return await self._begin(on_stdout, on_stderr, message, from_seq)
 
     async def _begin(
-        self, on_stdout: Listener | None, on_stderr: Listener | None, message: Callable[[int], dict[str, Any]]
+        self,
+        on_stdout: Listener | None,
+        on_stderr: Listener | None,
+        message: Callable[[int], dict[str, Any]],
+        cursor: int = 0,
     ) -> AsyncProcess:
         process = AsyncProcess(self, self._next_stream, on_stdout, on_stderr)
+        process.last_seq = cursor - 1
         self._next_stream += 1
         request = json.dumps(message(process._stream), ensure_ascii=False)
         # Text that is not valid Unicode fails here: the node could not read it.
@@ -323,13 +328,15 @@ class Connection:
                 self._forget(process)
             elif kind == "error":
                 text = event.get("message") or "the node could not run the process"
-                self._forget(process, IslesError("exec_failed", text))
+                self._forget(process, IslesError(event.get("code") or "exec_failed", text))
             return
         if len(message) < _HEADER.size:
-            return
+            raise ValueError("truncated event")
         stream, channel, seq = _HEADER.unpack_from(message)
         process = self._processes.get(stream)
         if process is None:
+            return
+        if seq <= process.last_seq:
             return
         process.last_seq = seq
         process._output(channel, message[_HEADER.size :])
