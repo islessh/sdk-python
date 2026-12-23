@@ -383,6 +383,24 @@ Environment = TypedDict(
     },
 )
 
+GithubGrant = TypedDict(
+    "GithubGrant",
+    {
+        "account": str,
+        "permissions": dict[str, str],
+        "repositories": list[str],
+        "status": str,
+    },
+)
+
+EnvironmentGithub = TypedDict(
+    "EnvironmentGithub",
+    {
+        "inherited": GithubGrant | None,
+        "own": GithubGrant | None,
+    },
+)
+
 Environments = TypedDict(
     "Environments",
     {
@@ -447,6 +465,15 @@ GithubInstall = TypedDict(
         "expires_at": str,
         "state": str,
         "url": str,
+    },
+)
+
+GithubSetup = TypedDict(
+    "GithubSetup",
+    {
+        "connection": str,
+        "permissions": NotRequired[dict[str, str] | dict[str, str]],
+        "repositories": list[str],
     },
 )
 
@@ -1155,6 +1182,15 @@ class AsyncControl:
     async def set_environment(self, *, environment: str, body: Describe | None = None) -> Environment:
         return cast(Environment, await self._request("PUT", f"/v1/environments/{_part(environment)}", body))
 
+    async def environment_agents(self, *, environment: str) -> Agents:
+        return cast(Agents, await self._request("GET", f"/v1/environments/{_part(environment)}/agents", None))
+
+    async def clear_environment_agent(self, *, environment: str, agent: str) -> Empty:
+        return cast(Empty, await self._request("DELETE", f"/v1/environments/{_part(environment)}/agents/{_part(agent)}", None))
+
+    async def set_environment_agent(self, *, environment: str, agent: str, body: AgentSetup) -> AgentInfo:
+        return cast(AgentInfo, await self._request("PUT", f"/v1/environments/{_part(environment)}/agents/{_part(agent)}", body))
+
     async def environment_connections(self, *, environment: str) -> Connections:
         return cast(Connections, await self._request("GET", f"/v1/environments/{_part(environment)}/connections", None))
 
@@ -1178,6 +1214,15 @@ class AsyncControl:
 
     async def set_environment_variable(self, *, environment: str, variable: str, body: ValueInput) -> Variable:
         return cast(Variable, await self._request("PUT", f"/v1/environments/{_part(environment)}/env/{_part(variable)}", body))
+
+    async def clear_environment_github(self, *, environment: str) -> Empty:
+        return cast(Empty, await self._request("DELETE", f"/v1/environments/{_part(environment)}/github", None))
+
+    async def environment_github(self, *, environment: str) -> EnvironmentGithub:
+        return cast(EnvironmentGithub, await self._request("GET", f"/v1/environments/{_part(environment)}/github", None))
+
+    async def set_environment_github(self, *, environment: str, body: GithubSetup) -> EnvironmentGithub:
+        return cast(EnvironmentGithub, await self._request("PUT", f"/v1/environments/{_part(environment)}/github", body))
 
     async def environment_versions(self, *, environment: str, query: EnvironmentVersionsQuery | None = None) -> Revisions:
         return cast(Revisions, await self._request("GET", f"/v1/environments/{_part(environment)}/versions" + _search(query), None))
@@ -1370,6 +1415,15 @@ class Control:
     def set_environment(self, *, environment: str, body: Describe | None = None) -> Environment:
         return cast(Environment, self._request("PUT", f"/v1/environments/{_part(environment)}", body))
 
+    def environment_agents(self, *, environment: str) -> Agents:
+        return cast(Agents, self._request("GET", f"/v1/environments/{_part(environment)}/agents", None))
+
+    def clear_environment_agent(self, *, environment: str, agent: str) -> Empty:
+        return cast(Empty, self._request("DELETE", f"/v1/environments/{_part(environment)}/agents/{_part(agent)}", None))
+
+    def set_environment_agent(self, *, environment: str, agent: str, body: AgentSetup) -> AgentInfo:
+        return cast(AgentInfo, self._request("PUT", f"/v1/environments/{_part(environment)}/agents/{_part(agent)}", body))
+
     def environment_connections(self, *, environment: str) -> Connections:
         return cast(Connections, self._request("GET", f"/v1/environments/{_part(environment)}/connections", None))
 
@@ -1393,6 +1447,15 @@ class Control:
 
     def set_environment_variable(self, *, environment: str, variable: str, body: ValueInput) -> Variable:
         return cast(Variable, self._request("PUT", f"/v1/environments/{_part(environment)}/env/{_part(variable)}", body))
+
+    def clear_environment_github(self, *, environment: str) -> Empty:
+        return cast(Empty, self._request("DELETE", f"/v1/environments/{_part(environment)}/github", None))
+
+    def environment_github(self, *, environment: str) -> EnvironmentGithub:
+        return cast(EnvironmentGithub, self._request("GET", f"/v1/environments/{_part(environment)}/github", None))
+
+    def set_environment_github(self, *, environment: str, body: GithubSetup) -> EnvironmentGithub:
+        return cast(EnvironmentGithub, self._request("PUT", f"/v1/environments/{_part(environment)}/github", body))
 
     def environment_versions(self, *, environment: str, query: EnvironmentVersionsQuery | None = None) -> Revisions:
         return cast(Revisions, self._request("GET", f"/v1/environments/{_part(environment)}/versions" + _search(query), None))
