@@ -230,9 +230,9 @@ class Runner:
 class Env:
     """Variables and secrets that sandboxes receive as environment variables.
 
-    `client.env` is the default environment, which every sandbox inherits. `client.environment(name).env`
-    overrides it for sandboxes created with that environment, and `box.env` overrides both. A sandbox
-    receives them when it is created and at each start.
+    `client.env` is the default environment, for sandboxes created without naming one.
+    `client.environment(name).env` is for sandboxes created with that environment, and `box.env` overrides
+    either. A sandbox receives them when it is created and at each start.
     """
 
     def __init__(self, inner: AsyncEnv) -> None:
@@ -267,9 +267,16 @@ class Environment:
         """Return the environment's details. Raises `not_found` if it does not exist."""
         return portal.call(self._inner.info())
 
-    def create(self, *, description: str | None = None) -> EnvironmentInfo:
-        """Create the environment, empty, if it does not exist, and set its description if given. Safe to repeat."""
-        return portal.call(self._inner.create(description=description))
+    def create(self, *, description: str | None = None, copy_from: str | None = None) -> EnvironmentInfo:
+        """Create the environment, empty, if it does not exist, and set its description if given. Safe to repeat.
+
+        With `copy_from`, it starts with everything that environment has. Raises `name_taken` if it exists.
+        """
+        return portal.call(self._inner.create(description=description, copy_from=copy_from))
+
+    def rename(self, name: str) -> Environment:
+        """Rename it, and return it under the new name. Its sandboxes, snapshots and API keys follow."""
+        return Environment(portal.call(self._inner.rename(name)))
 
     def remove(self) -> None:
         """Remove the environment and its entries. Raises `in_use` while sandboxes created with it exist."""
@@ -728,7 +735,7 @@ class Isles:
         portal.track(self._inner)
         self.api = Control(lambda method, path, body: portal.call(self._inner._request(method, path, body)))
         self.env = Env(self._inner.env)
-        """The variables and secrets of the default environment, which every sandbox receives."""
+        """The variables and secrets of the default environment, for sandboxes created without naming one."""
         self.connections = Connections(self._inner.connections)
         self.agents = Agents(self._inner.agents)
 
@@ -765,8 +772,9 @@ class Isles:
 
         Repeated calls with the same name return the same sandbox, and the options apply only when it is
         created. Without a name, create a sandbox with a generated name. `size` is in units of 2 vCPUs and
-        4 GiB. `idle_timeout` is the seconds of inactivity before it sleeps. `environment` adds that
-        environment's variables and secrets over the default environment's.
+        4 GiB. The default is 1, and 2 is recommended for coding agents. `idle_timeout` is the seconds of
+        inactivity before it sleeps. `environment` is the one whose variables, secrets and connections it
+        gets, instead of the default environment.
         """
         return Sandbox(
             portal.call(

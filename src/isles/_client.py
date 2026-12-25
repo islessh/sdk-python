@@ -77,7 +77,7 @@ class AsyncIsles:
         self.api = AsyncControl(self._request)
         self._own_client = http_client is None
         self.env = AsyncEnv(self, lambda: "/v1/environments/default/env")
-        """The variables and secrets of the default environment, which every sandbox receives."""
+        """The variables and secrets of the default environment, for sandboxes created without naming one."""
         self.connections = AsyncConnections(self)
         self.agents = AsyncAgents(self)
 
@@ -162,8 +162,9 @@ class AsyncIsles:
 
         Repeated calls with the same name return the same sandbox, and the options apply only when it is
         created. Without a name, create a sandbox with a generated name. `size` is in units of 2 vCPUs and
-        4 GiB. `idle_timeout` is the seconds of inactivity before it sleeps. `environment` adds that
-        environment's variables and secrets over the default environment's.
+        4 GiB. The default is 1, and 2 is recommended for coding agents. `idle_timeout` is the seconds of
+        inactivity before it sleeps. `environment` is the one whose variables, secrets and connections it
+        gets, instead of the default environment.
         """
         body = present(
             {

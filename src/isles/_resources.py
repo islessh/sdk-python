@@ -74,9 +74,9 @@ def present(fields: Mapping[str, Any]) -> dict[str, Any]:
 class AsyncEnv:
     """Variables and secrets that sandboxes receive as environment variables.
 
-    `client.env` is the default environment, which every sandbox inherits. `client.environment(name).env`
-    overrides it for sandboxes created with that environment, and `box.env` overrides both. A sandbox
-    receives them when it is created and at each start.
+    `client.env` is the default environment, for sandboxes created without naming one.
+    `client.environment(name).env` is for sandboxes created with that environment, and `box.env` overrides
+    either. A sandbox receives them when it is created and at each start.
     """
 
     def __init__(self, client: AsyncIsles, path: Callable[[], str]) -> None:
@@ -118,10 +118,18 @@ class AsyncEnvironment:
         """Return the environment's details. Raises `not_found` if it does not exist."""
         return load(EnvironmentInfo, await self._client._request("GET", self._path))
 
-    async def create(self, *, description: str | None = None) -> EnvironmentInfo:
-        """Create the environment, empty, if it does not exist, and set its description if given. Safe to repeat."""
-        body = {} if description is None else {"description": description}
+    async def create(self, *, description: str | None = None, copy_from: str | None = None) -> EnvironmentInfo:
+        """Create the environment, empty, if it does not exist, and set its description if given. Safe to repeat.
+
+        With `copy_from`, it starts with everything that environment has. Raises `name_taken` if it exists.
+        """
+        body = present({"description": description, "copy_from": copy_from})
         return load(EnvironmentInfo, await self._client._request("PUT", self._path, body))
+
+    async def rename(self, name: str) -> AsyncEnvironment:
+        """Rename it, and return it under the new name. Its sandboxes, snapshots and API keys follow."""
+        await self._client._request("PATCH", self._path, {"name": name})
+        return AsyncEnvironment(self._client, name)
 
     async def remove(self) -> None:
         """Remove the environment and its entries. Raises `in_use` while sandboxes created with it exist."""

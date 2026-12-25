@@ -332,6 +332,7 @@ DailyUsage = TypedDict(
 Describe = TypedDict(
     "Describe",
     {
+        "copy_from": NotRequired[str | None],
         "description": NotRequired[str | None],
     },
 )
@@ -396,7 +397,6 @@ GithubGrant = TypedDict(
 EnvironmentGithub = TypedDict(
     "EnvironmentGithub",
     {
-        "inherited": GithubGrant | None,
         "own": GithubGrant | None,
     },
 )
@@ -761,6 +761,13 @@ Providers = TypedDict(
     "Providers",
     {
         "sign_ins": list[Provider],
+    },
+)
+
+RenameEnvironment = TypedDict(
+    "RenameEnvironment",
+    {
+        "name": str,
     },
 )
 
@@ -1179,6 +1186,9 @@ class AsyncControl:
     async def get_environment(self, *, environment: str) -> Environment:
         return cast(Environment, await self._request("GET", f"/v1/environments/{_part(environment)}", None))
 
+    async def rename_environment(self, *, environment: str, body: RenameEnvironment) -> Environment:
+        return cast(Environment, await self._request("PATCH", f"/v1/environments/{_part(environment)}", body))
+
     async def set_environment(self, *, environment: str, body: Describe | None = None) -> Environment:
         return cast(Environment, await self._request("PUT", f"/v1/environments/{_part(environment)}", body))
 
@@ -1411,6 +1421,9 @@ class Control:
 
     def get_environment(self, *, environment: str) -> Environment:
         return cast(Environment, self._request("GET", f"/v1/environments/{_part(environment)}", None))
+
+    def rename_environment(self, *, environment: str, body: RenameEnvironment) -> Environment:
+        return cast(Environment, self._request("PATCH", f"/v1/environments/{_part(environment)}", body))
 
     def set_environment(self, *, environment: str, body: Describe | None = None) -> Environment:
         return cast(Environment, self._request("PUT", f"/v1/environments/{_part(environment)}", body))
