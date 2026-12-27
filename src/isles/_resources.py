@@ -360,7 +360,7 @@ class AsyncConnections:
         await self._client._request("DELETE", f"/v1/sign-ins/{path_part(id)}")
 
     async def github_install(self, connection: str = "github") -> GitHubInstall:
-        """Get the URL where a person installs the Isles GitHub App. The URL works for an hour.
+        """Get a one-hour URL for a GitHub account or organization owner to install the Isles GitHub App.
 
         GitHub then sends them back with the values that `github_installed` needs. If the connection already
         exists, the URL signs them in to GitHub again instead.
@@ -372,8 +372,7 @@ class AsyncConnections:
         """Create the GitHub connection from the values GitHub sends back after the person opens the
         `github_install` URL.
 
-        If the connection already exists, this updates its GitHub user and keeps its repositories and
-        permissions.
+        Reauthorizing keeps the selected repositories and permissions.
         """
         body = {"installation_id": installation_id, "code": code, "state": state}
         return load(Connection, await self._client._request("POST", "/v1/github/install", body))
@@ -381,8 +380,7 @@ class AsyncConnections:
     async def repositories(self, name: str) -> list[Repository]:
         """List the repositories a GitHub connection can use.
 
-        These are the ones the GitHub App is installed on and that the person who signed in to GitHub has
-        access to.
+        The list comes from the GitHub App installation. `access` is its contents permission.
         """
         data = await self._client._request("GET", f"/v1/connections/{path_part(name)}/repositories")
         return load(list[Repository], data["repositories"])
