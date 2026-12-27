@@ -1,7 +1,7 @@
 [project]
 name = "isles"
 dynamic = ["version"]
-description = "Python SDK for isles sandboxes"
+description = "Run code in Isles sandboxes from Python"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

@@ -1,27 +1,118 @@
-# isles
+# Isles Python SDK
 
-Run commands and manage persistent Linux sandboxes from Python 3.10+. Install with `pip install isles` and supply `ISLES_API_KEY` in the process environment.
+Run code in [Isles](https://isles.sh) sandboxes: Linux machines with their own disk, memory and URLs that sleep when idle.
 
-```python
-from isles import Isles
+[Docs](https://docs.isles.sh) · [Quickstart](https://docs.isles.sh/quickstart) · [SDK reference](https://docs.isles.sh/reference/python/)
 
-with Isles() as client:
-    box = client.sandbox("demo")
-    print(box.run(["cat", "/etc/os-release"]).text())
-    info = client.api.get_sandbox(name="demo")
-    print(info["state"], info["health"], info.get("operation"))
+## Install
+
+```sh
+pip install isles
 ```
 
-`client.sandbox("demo")` creates the sandbox if missing and starts it if necessary. Creation options apply on first use. Omit the name for a fresh sandbox. Use `client.get("demo")` for inspection without starting it, or `client.api.create_named_sandbox(name="demo")` to reject an existing name. Stopping a sandbox discards memory and retains the disk.
+Requires Python 3.10+.
 
-Pass an argument array to bypass the shell. On Python 3.14+, template strings like `box.run(t"grep {pattern} {path}")` quote interpolated values. Use `AsyncIsles` with `async with` and `await` for asyncio. Both clients expose the generated HTTP operations as `client.api`.
+## Quickstart
 
-Use a disposable local stack for the integration tests. Set `ISLES_E2E=1`, `ISLES_DISPOSABLE_STACK=1`, a loopback `ISLES_API_URL` and an isolated key. The suite creates and removes resources.
+Create an API key in the [dashboard](https://app.isles.sh) and set it as `ISLES_API_KEY`.
 
-## Resize a sandbox
+```python
+from isles import isle
 
-Use `box.resize(2)` to resize a stopped sandbox. It stays stopped. To resize a running or sleeping sandbox, save your work and use `box.resize(2, restart=True)`. Restarting ends processes and keeps files on disk. With `AsyncIsles`, use `await box.resize(2, restart=True)`.
+box = isle()
 
-Choose size 1, 2, 4 or 8. Each unit provides 2 vCPUs and 4 GiB of memory. Read the result from `box.info.size` and `box.state`.
+box.write("/home/user/hello.py", "print('Hello from Isles')")
+print(box.run(["python3", "hello.py"]).text())
 
-[Documentation](https://docs.isles.sh) | [MIT](LICENSE)
+box.delete()
+```
+
+To reuse a sandbox, give it a name. `isle("acme-dev")` returns the existing sandbox or creates it. Names are globally unique.
+
+```python
+box = isle("acme-dev", size=2, idle_timeout=900)
+```
+
+## Run commands
+
+A command starts when you call `.wait()`, `.text()`, `.json()` or `.lines()` on it. Pass a list to run a program directly:
+
+```python
+box.run(["git", "commit", "-m", "it's done"]).wait()
+```
+
+On Python 3.14+, template strings run in a shell with their values quoted: `box.run(t"grep {pattern} *.log")`.
+
+Stream the output line by line:
+
+```python
+for line in box.run(["npm", "test"]).lines():
+    print(line)
+```
+
+A non-zero exit code raises `ExecError`. Use `check=False` to check it yourself:
+
+```python
+result = box.run(["npm", "test"], check=False).wait()
+print(result.code, result.stderr)
+```
+
+## Serve a web app
+
+```python
+box.spawn(["python3", "-m", "http.server", "8080"])
+print(box.url(8080, with_token=True))
+```
+
+Ports are private, and the token in the URL grants access to them. `box.expose(8080)` makes a port public.
+
+## Snapshots
+
+```python
+snapshot = box.snapshot()
+copy = isle(from_snapshot=snapshot.id)
+```
+
+## Use the client
+
+`isle()` reads `ISLES_API_KEY`. To pass a key, or to manage environments, connections and billing, create a client:
+
+```python
+import os
+from isles import Isles
+
+client = Isles(api_key=os.environ["ACME_ISLES_KEY"])
+boxes = client.list()
+```
+
+`client.api` has a method for every endpoint of the [HTTP API](https://docs.isles.sh/reference/api/).
+
+## Async
+
+`AsyncIsles` has the same methods for asyncio:
+
+```python
+import asyncio
+from isles import AsyncIsles
+
+
+async def main() -> None:
+    async with AsyncIsles() as client:
+        box = await client.sandbox()
+        print(await box.run(["uname", "-a"]).text())
+        await box.delete()
+
+
+asyncio.run(main())
+```
+
+## More
+
+- [Run commands](https://docs.isles.sh/sandboxes/commands)
+- [Give each user a sandbox](https://docs.isles.sh/guides/sandbox-per-user)
+- [Run untrusted code from an agent](https://docs.isles.sh/guides/untrusted-code)
+- [Errors](https://docs.isles.sh/errors)
+
+## License
+
+[MIT](https://github.com/islessh/sdk-python/blob/main/LICENSE)
