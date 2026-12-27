@@ -270,8 +270,8 @@ class AsyncConnections:
         `secret` is the key. For a common provider, name a `preset`, such as `anthropic`. For any other API,
         set `hosts`, `header` and `format`, which is the header's value with `{secret}` in place of the key,
         such as `Bearer {secret}`. `variables` are the environment variables sandboxes get, where `{url}` is
-        the connection's address and `{token}` the sandbox's token. `mcp` is the path of a remote MCP server
-        on the first host, such as `/mcp`.
+        the connection's address and `{token}` the sandbox's token. For an MCP server, set `mcp` to its full HTTPS URL
+        instead of specifying hosts or variables. Authentication defaults to a bearer token.
         """
         parts = {"hosts": hosts, "header": header, "format": format, "variables": variables, "mcp": mcp}
         body = {"name": name, "preset": preset, "secret": secret, **present(parts)}
@@ -308,10 +308,15 @@ class AsyncConnections:
         """Delete the connection and its credential. Sandboxes lose it immediately. Succeeds if it does not exist."""
         await self._client._request("DELETE", f"/v1/connections/{path_part(name)}")
 
-    async def attach(self, name: str, environment: str = "default") -> Connection:
-        """Attach the connection to an environment. Its sandboxes can use the connection from their next start."""
+    async def attach(
+        self, name: str, environment: str = "default", *, mcp_agents: list[str] | None = None
+    ) -> Connection:
+        """Attach the connection from the next sandbox start. For MCP servers, choose the agents to configure
+        in this environment. Omit `mcp_agents` to keep the current selection (initially empty), or pass [] to clear it.
+        """
         path = f"/v1/environments/{path_part(environment)}/connections/{path_part(name)}"
-        return load(Connection, await self._client._request("PUT", path))
+        body = {"mcp_agents": mcp_agents} if mcp_agents is not None else None
+        return load(Connection, await self._client._request("PUT", path, body))
 
     async def detach(self, name: str, environment: str = "default") -> None:
         """Detach the connection from an environment. Its sandboxes lose the connection immediately, and

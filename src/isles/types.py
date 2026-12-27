@@ -482,6 +482,7 @@ class Connection:
     mcp: str | None
     created_at: str
     updated_at: str
+    mcp_agents: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)

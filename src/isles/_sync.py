@@ -453,8 +453,8 @@ class Connections:
         `secret` is the key. For a common provider, name a `preset`, such as `anthropic`. For any other API,
         set `hosts`, `header` and `format`, which is the header's value with `{secret}` in place of the key,
         such as `Bearer {secret}`. `variables` are the environment variables sandboxes get, where `{url}` is
-        the connection's address and `{token}` the sandbox's token. `mcp` is the path of a remote MCP server
-        on the first host, such as `/mcp`.
+        the connection's address and `{token}` the sandbox's token. For an MCP server, set `mcp` to its full HTTPS URL
+        instead of specifying hosts or variables. Authentication defaults to a bearer token.
         """
         return portal.call(
             self._inner.create(
@@ -501,9 +501,11 @@ class Connections:
         """Delete the connection and its credential. Sandboxes lose it immediately. Succeeds if it does not exist."""
         portal.call(self._inner.remove(name))
 
-    def attach(self, name: str, environment: str = "default") -> Connection:
-        """Attach the connection to an environment. Its sandboxes can use the connection from their next start."""
-        return portal.call(self._inner.attach(name, environment))
+    def attach(self, name: str, environment: str = "default", *, mcp_agents: list[str] | None = None) -> Connection:
+        """Attach the connection from the next sandbox start. For MCP servers, choose the agents to configure
+        in this environment. Omit `mcp_agents` to keep the current selection (initially empty), or pass [] to clear it.
+        """
+        return portal.call(self._inner.attach(name, environment, mcp_agents=mcp_agents))
 
     def detach(self, name: str, environment: str = "default") -> None:
         """Detach the connection from an environment. Its sandboxes lose the connection immediately, and

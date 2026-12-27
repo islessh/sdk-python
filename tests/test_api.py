@@ -282,3 +282,15 @@ def test_request_diagnostics_from_generated_client():
         run(client(Api(respond)).api.get_sandbox(name="project"))
     assert error.value.request_id == "log1"
     assert error.value.retry_after == 4
+
+
+def test_mcp_agent_selection_is_scoped_to_an_environment():
+    api = Api(lambda _: httpx.Response(404, json={"error": {"code": "not_found", "message": "missing"}}))
+    connections = client(api).connections
+    for selection in (["codex"], None, []):
+        with pytest.raises(IslesError, match="missing"):
+            run(connections.attach("tools", "lab", mcp_agents=selection))
+    assert all(r.url.path == "/v1/environments/lab/connections/tools" for r in api.requests)
+    assert api.body(0) == {"mcp_agents": ["codex"]}
+    assert not api.requests[1].content
+    assert api.body(2) == {"mcp_agents": []}

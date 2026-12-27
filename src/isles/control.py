@@ -190,6 +190,13 @@ BillingUpdate = TypedDict(
     },
 )
 
+ConnectionAttachment = TypedDict(
+    "ConnectionAttachment",
+    {
+        "mcp_agents": NotRequired[list[str] | None],
+    },
+)
+
 GithubAccess = TypedDict(
     "GithubAccess",
     {
@@ -215,6 +222,7 @@ ConnectionInfo = TypedDict(
         "hosts": list[str],
         "id": str,
         "mcp": str | None,
+        "mcp_agents": list[str],
         "name": str,
         "needs_sign_in": bool,
         "preset": str,
@@ -1207,8 +1215,8 @@ class AsyncControl:
     async def detach_connection(self, *, environment: str, connection: str) -> Empty:
         return cast(Empty, await self._request("DELETE", f"/v1/environments/{_part(environment)}/connections/{_part(connection)}", None))
 
-    async def attach_connection(self, *, environment: str, connection: str) -> ConnectionInfo:
-        return cast(ConnectionInfo, await self._request("PUT", f"/v1/environments/{_part(environment)}/connections/{_part(connection)}", None))
+    async def attach_connection(self, *, environment: str, connection: str, body: ConnectionAttachment | None = None) -> ConnectionInfo:
+        return cast(ConnectionInfo, await self._request("PUT", f"/v1/environments/{_part(environment)}/connections/{_part(connection)}", body))
 
     async def environment_diff(self, *, environment: str, query: EnvironmentDiffQuery) -> Diff:
         return cast(Diff, await self._request("GET", f"/v1/environments/{_part(environment)}/diff" + _search(query), None))
@@ -1443,8 +1451,8 @@ class Control:
     def detach_connection(self, *, environment: str, connection: str) -> Empty:
         return cast(Empty, self._request("DELETE", f"/v1/environments/{_part(environment)}/connections/{_part(connection)}", None))
 
-    def attach_connection(self, *, environment: str, connection: str) -> ConnectionInfo:
-        return cast(ConnectionInfo, self._request("PUT", f"/v1/environments/{_part(environment)}/connections/{_part(connection)}", None))
+    def attach_connection(self, *, environment: str, connection: str, body: ConnectionAttachment | None = None) -> ConnectionInfo:
+        return cast(ConnectionInfo, self._request("PUT", f"/v1/environments/{_part(environment)}/connections/{_part(connection)}", body))
 
     def environment_diff(self, *, environment: str, query: EnvironmentDiffQuery) -> Diff:
         return cast(Diff, self._request("GET", f"/v1/environments/{_part(environment)}/diff" + _search(query), None))
