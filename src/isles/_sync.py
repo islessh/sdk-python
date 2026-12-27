@@ -453,8 +453,10 @@ class Connections:
         `secret` is the key. For a common provider, name a `preset`, such as `anthropic`. For any other API,
         set `hosts`, `header` and `format`, which is the header's value with `{secret}` in place of the key,
         such as `Bearer {secret}`. `variables` are the environment variables sandboxes get, where `{url}` is
-        the connection's address and `{token}` the sandbox's token. For an MCP server, set `mcp` to its full HTTPS URL
-        instead of specifying hosts or variables. Authentication defaults to a bearer token.
+        the connection's address and `{token}` the sandbox's token.
+
+        For an MCP server, set `mcp` to its full HTTPS URL instead of `hosts` and `variables`. The key is sent
+        as a bearer token by default.
         """
         return portal.call(
             self._inner.create(
@@ -502,8 +504,12 @@ class Connections:
         portal.call(self._inner.remove(name))
 
     def attach(self, name: str, environment: str = "default", *, mcp_agents: list[str] | None = None) -> Connection:
-        """Attach the connection from the next sandbox start. For MCP servers, choose the agents to configure
-        in this environment. Omit `mcp_agents` to keep the current selection (initially empty), or pass [] to clear it.
+        """Attach the connection to an environment. Its sandboxes can use it from their next start. Raises
+        `variable_claimed` if the environment already sets one of the connection's environment variables.
+
+        For an MCP server, `mcp_agents` lists the coding agents to configure: `claude-code`, `codex` or
+        `opencode`. It replaces the current selection, which starts empty. Omit it to keep the selection, or
+        pass `[]` to clear it.
         """
         return portal.call(self._inner.attach(name, environment, mcp_agents=mcp_agents))
 
@@ -544,7 +550,8 @@ class Connections:
         portal.call(self._inner.cancel_sign_in(id))
 
     def github_install(self, connection: str = "github") -> GitHubInstall:
-        """Get a one-hour URL for a GitHub account or organization owner to install the Isles GitHub App.
+        """Get the URL where an owner of the GitHub account or organization installs the Isles GitHub App. The
+        URL works for an hour.
 
         GitHub then sends them back with the values that `github_installed` needs. If the connection already
         exists, the URL signs them in to GitHub again instead.
@@ -560,9 +567,9 @@ class Connections:
         return portal.call(self._inner.github_installed(installation_id, code, state))
 
     def repositories(self, name: str) -> list[Repository]:
-        """List the repositories a GitHub connection can use.
+        """List every repository the Isles GitHub App is installed on.
 
-        The list comes from the GitHub App installation. `access` is its contents permission.
+        `access` is the App's access to repository contents: `read`, `write` or `none`.
         """
         return portal.call(self._inner.repositories(name))
 
