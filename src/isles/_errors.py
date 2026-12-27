@@ -4,12 +4,18 @@ from dataclasses import dataclass
 
 
 class IslesError(Exception):
-    """An error from the API, a node or the SDK. `code` is stable, and the message is for people."""
+    """An error from the API, a sandbox or the SDK. Check `code` in your program, because the wording of the
+    message can change.
+
+    `code` is a fixed string, such as `not_found`: see [Errors](https://docs.isles.sh/errors). `status` is the
+    HTTP status, or 0 if there was no response. `retry_after` is how many seconds to wait before you retry, or
+    None. `request_id` identifies the request if you contact support, or is None.
+    """
 
     code: str
-    """A stable error code, such as `not_found`."""
+    """A fixed error code, such as `not_found`."""
     status: int
-    """The HTTP status, or 0 if no response arrived."""
+    """The HTTP status, or 0 if there was no response."""
 
     def __init__(
         self,
@@ -35,22 +41,27 @@ class IslesError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class CommandResult:
-    """The result of a finished command."""
+    """The result of a finished command.
+
+    `code` is its exit code, or -1 if a signal killed it. `signal` is the number of that signal, or 0. `ok` is
+    True if the exit code is 0 and the command did not reach its time limit.
+    """
 
     code: int
-    """The exit status, or -1 if a signal killed the process."""
+    """The exit code, or -1 if a signal killed the command."""
     signal: int
-    """The signal that killed the process, or 0."""
+    """The number of the signal that killed the command, or 0."""
     stdout: str
     stderr: str
     ok: bool
-    """True if the command exited with 0, did not time out and was not cancelled."""
+    """True if the command exited with 0 and did not reach its time limit."""
 
 
 class ExecError(IslesError):
-    """A command exited with a non-zero status, was killed by a signal, timed out or was cancelled.
+    """Raised when a command exits with a code other than 0, is killed by a signal or reaches its time limit.
 
-    Its `code` is `command_failed`. `exit_code`, `signal`, `stdout` and `stderr` come from the command.
+    The error's `code` is always `command_failed`. For the command's own exit code, use `exit_code`. `result`
+    is the full `CommandResult`, and `timed_out` is True if the command reached its time limit.
     """
 
     command: str

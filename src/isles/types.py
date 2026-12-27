@@ -568,7 +568,9 @@ class AgentModels:
 
 @dataclass(slots=True)
 class Exit:
-    """How a process ended: its exit status, or -1 and the signal that killed it."""
+    """How a process ended. `code` is its exit code, or -1 if a signal killed it. `signal` is the number of
+    that signal, or 0.
+    """
 
     code: int
     signal: int

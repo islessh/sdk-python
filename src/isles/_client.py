@@ -55,11 +55,12 @@ def _env(name: str) -> str | None:
 
 
 class AsyncIsles:
-    """The isles API, with async methods.
+    """A client for the Isles API, with async methods. Use it as `async with AsyncIsles() as client`.
 
-    The API key defaults to `ISLES_API_KEY` and the API URL to `ISLES_API_URL`, which must be an
-    https URL unless it is on this computer. Pass `http_client` to use your own `httpx.AsyncClient`,
-    for proxies or custom timeouts.
+    It reads the API key from `ISLES_API_KEY` unless you pass `api_key`. `timeout` is how many seconds to wait
+    for a response, 300 by default. The API URL comes from `api_url` or `ISLES_API_URL`, and must use https
+    unless it is on this computer. To use a proxy or your own time limits, pass an `httpx.AsyncClient` as
+    `http_client`. `timeout` does not apply to it, and `close()` does not close it.
     """
 
     def __init__(
@@ -77,7 +78,7 @@ class AsyncIsles:
         self.api = AsyncControl(self._request)
         self._own_client = http_client is None
         self.env = AsyncEnv(self, lambda: "/v1/environments/default/env")
-        """The variables and secrets of the default environment, for sandboxes created without naming one."""
+        """Variables and secrets of the `default` environment, which sandboxes use unless you name another one."""
         self.connections = AsyncConnections(self)
         self.agents = AsyncAgents(self)
 
@@ -93,13 +94,15 @@ class AsyncIsles:
         await self.close()
 
     async def close(self) -> None:
-        """Close the HTTP connections. Sandboxes and their processes are not affected."""
+        """Close the client's HTTP connections. Sandboxes and their processes keep running."""
         if self._client is not None and self._own_client:
             await self._client.aclose()
             self._client = None
 
     def reset(self) -> None:
-        """Drop the HTTP connections without closing them, in a child process after a fork."""
+        """Forget the HTTP connections without closing them. Call this in a child process after `os.fork()`,
+        because the connections belong to the parent process.
+        """
         if self._own_client:
             self._client = None
 
@@ -158,13 +161,17 @@ class AsyncIsles:
         idle_timeout: int | None = None,
         environment: str | None = None,
     ) -> AsyncSandbox:
-        """Return the running sandbox with this name, creating it if it does not exist.
+        """Get the sandbox with this name, or create it if it does not exist.
 
-        Repeated calls with the same name return the same sandbox, and the options apply only when it is
-        created. Without a name, create a sandbox with a generated name. `size` is in units of 2 vCPUs and
-        4 GiB. The default is 1, and 2 is recommended for coding agents. `idle_timeout` is the seconds of
-        inactivity before it sleeps. `environment` is the one whose variables, secrets and connections it
-        gets, instead of the default environment.
+        A stopped sandbox is started. A sleeping one stays asleep until you use it. Without a name, this
+        always creates a sandbox and generates its name. Raises `name_taken` if another organization uses the
+        name.
+
+        The options apply only when the sandbox is created. `size` is in units, 1 by default: 1 unit is 2
+        vCPUs and 4 GiB of memory, and 2 units are recommended for coding agents. `idle_timeout` is how many
+        seconds it stays running without use before it goes to sleep, 1800 by default. `environment` names the
+        environment whose variables, secrets and connections it gets, instead of `default`. `from_snapshot` is
+        the ID of a snapshot to start from. `egress` sets which addresses it can connect to, all by default.
         """
         body = present(
             {
@@ -182,11 +189,13 @@ class AsyncIsles:
         return await AsyncSandbox(self, load(SandboxInfo, data))._started()
 
     async def get(self, name: str) -> AsyncSandbox:
-        """Return an existing sandbox. Raises `not_found` if it does not exist."""
+        """Get an existing sandbox without starting or waking it. Raises `not_found` if it does not exist."""
         return AsyncSandbox(self, load(SandboxInfo, await self._request("GET", f"/v1/sandboxes/{path_part(name)}")))
 
     def environment(self, name: str) -> AsyncEnvironment:
-        """Return the environment with this name. This makes no request: `create()` creates it."""
+        """Return an object for the environment with this name. This makes no request, so the environment may
+        not exist: call `create()` on it to create it.
+        """
         return AsyncEnvironment(self, name)
 
     async def environments(self) -> list[EnvironmentInfo]:
@@ -196,15 +205,15 @@ class AsyncIsles:
         return load(list[Snapshot], (await self._request("GET", "/v1/snapshots"))["snapshots"])
 
     async def remove_snapshot(self, id: str) -> None:
-        """Remove a snapshot. Sandboxes created from it are not affected."""
+        """Delete a snapshot. Sandboxes created from it are not affected."""
         await self._request("DELETE", f"/v1/snapshots/{path_part(id)}")
 
     async def whoami(self) -> Whoami:
-        """Return the organization and the API key in use."""
+        """Get the organization and the API key that this client uses."""
         return load(Whoami, await self._request("GET", "/v1/whoami"))
 
     async def usage(self) -> Usage:
-        """Return the organization's sandbox and snapshot counts and their limits."""
+        """Get how many sandboxes, units and snapshots the organization has, and its limits."""
         return load(Usage, await self._request("GET", "/v1/usage"))
 
     async def usage_days(
@@ -216,17 +225,18 @@ class AsyncIsles:
         time_zone: str | None = None,
         top: int | None = None,
     ) -> UsageDays:
-        """Return the organization's usage for each day of a range, both ends included.
+        """Get the organization's usage and estimated costs for each day of a range.
 
-        Dates are `YYYY-MM-DD`. Without `from_date`, the range is `days` days (default 30) ending at
-        `to_date` (default today). `time_zone` is an IANA name that sets day boundaries, UTC by default.
-        `top` is the number of most-used sandboxes listed separately in each day (default 10).
+        The range includes `from_date` and `to_date`, written as `YYYY-MM-DD`. Without `from_date`, it is the
+        `days` days (30 by default) that end on `to_date`, or today. A range can be at most 366 days.
+        `time_zone` sets when a day starts, such as `Europe/Paris`, and is UTC by default. Each day lists the
+        `top` sandboxes that used the most over the range (10 by default) and adds up the others.
         """
         params = present({"from": from_date, "to": to_date, "days": days, "tz": time_zone, "top": top})
         return load(UsageDays, await self._request("GET", "/v1/usage/days", params=params))
 
     async def billing(self) -> Billing:
-        """Return the organization's balance, burn rate, spend caps and limits."""
+        """Get the organization's prepaid balance, hourly cost, spend caps and unit limit."""
         return load(Billing, await self._request("GET", "/v1/billing"))
 
     async def set_billing(
@@ -235,12 +245,22 @@ class AsyncIsles:
         spend_cap_micros: int | Omit | None = OMIT,
         auto_top_up: dict[str, int] | Omit | None = OMIT,
     ) -> Billing:
-        """Set the monthly spend cap, auto top-up (`below_micros`, `amount_micros`), or both. None turns one off."""
+        """Set the organization's monthly spend cap, auto top-up, or both. An argument you leave out stays the
+        same, and None turns it off.
+
+        Amounts are in micro-dollars: 1,000,000 is $1.
+        `auto_top_up={"below_micros": 5_000_000, "amount_micros": 20_000_000}` pays $20 when the balance falls
+        below $5.
+        """
         body = given(spend_cap_micros=spend_cap_micros, auto_top_up=auto_top_up)
         return load(Billing, await self._request("PATCH", "/v1/billing", body))
 
     async def ledger(self, *, limit: int | None = None, before: int | None = None) -> Ledger:
-        """Return payments, credits and charges, newest first. Pass `next_before` as `before` for the next page."""
+        """List the organization's payments, credits and charges, newest first.
+
+        Returns up to `limit` entries, 50 by default and at most 500. For the next page, pass the result's
+        `next_before` as `before`.
+        """
         params = present({"limit": limit, "before": before})
         return load(Ledger, await self._request("GET", "/v1/billing/ledger", params=params))
 
@@ -251,10 +271,18 @@ class AsyncIsles:
         metrics: list[MetricKind] | None = None,
         names: list[str] | None = None,
     ) -> Metrics:
-        """Return the resource use of every sandbox, or of those in `names`, keyed by name. At most 200 sandboxes."""
+        """Get the CPU, memory, network and disk use of your sandboxes over time, keyed by sandbox name.
+
+        `range` is the last hour, `1h`, unless you pass `24h` or `7d`. `metrics` limits the result to some
+        kinds. One call covers at most 200 sandboxes: if you have more, pass the ones you want in `names`. For
+        `30d` or `connections`, use the `metrics` method of a sandbox.
+        """
         return load(Metrics, await self._request("GET", "/v1/metrics", params=metrics_params(range, metrics, names)))
 
     async def keys(self) -> list[ApiKey]:
+        """List the organization's API keys. The result has the first characters of each key in `prefix`,
+        never the whole key.
+        """
         return load(list[ApiKey], (await self._request("GET", "/v1/keys"))["keys"])
 
     async def create_key(
@@ -266,9 +294,12 @@ class AsyncIsles:
         environments: list[str] | None = None,
         expires_at: datetime | str | None = None,
     ) -> CreatedApiKey:
-        """Create an API key. Its `key` field holds the key itself, which the API never shows again.
+        """Create an API key. The new key is in the result's `key` field. Save it, because the API never
+        returns it again.
 
-        `sandboxes` and `environments` limit the key to those names. A key cannot grant more than it has.
+        `sandboxes` and `environments` limit the key to those names. Without `expires_at`, the key never
+        expires. A `datetime` without a time zone is read as UTC. Raises `forbidden` if the new key could do
+        more, or last longer, than the key that creates it.
         """
         if isinstance(expires_at, datetime):
             when = expires_at if expires_at.tzinfo else expires_at.replace(tzinfo=timezone.utc)
@@ -292,15 +323,23 @@ class AsyncIsles:
         return load(list[SshKey], (await self._request("GET", "/v1/ssh-keys"))["keys"])
 
     async def add_ssh_key(self, public_key: str, name: str | None = None) -> SshKey:
-        """Add a public key (a `.pub` file's contents) that can log in to every sandbox of the organization."""
+        """Add an SSH public key, which can then log in to every sandbox of the organization.
+
+        `public_key` is the contents of a `.pub` file. Without a `name`, the key gets the comment at its end
+        as its name.
+        """
         body = {"public_key": public_key} if name is None else {"public_key": public_key, "name": name}
         return load(SshKey, await self._request("POST", "/v1/ssh-keys", body))
 
     async def remove_ssh_key(self, id: str) -> None:
-        """Remove an SSH key. It stops working immediately."""
+        """Delete an SSH public key. You can no longer log in with it."""
         await self._request("DELETE", f"/v1/ssh-keys/{path_part(id)}")
 
     async def iterate(self, *, after: str | None = None, limit: int = 100) -> AsyncIterator[AsyncSandbox]:
+        """Yield your sandboxes in name order, getting `limit` of them per request (at most 200).
+
+        Pass a name as `after` to start with the sandbox that follows it.
+        """
         while True:
             page = await self.api.list_sandboxes(query={"limit": limit, **({"after": after} if after else {})})
             for record in page["sandboxes"]:
@@ -313,5 +352,5 @@ class AsyncIsles:
             after = cursor
 
     async def list(self) -> builtins.list[AsyncSandbox]:
-        """List all accessible sandboxes in name order."""
+        """List every sandbox the API key can access, in name order."""
         return [sandbox async for sandbox in self.iterate()]

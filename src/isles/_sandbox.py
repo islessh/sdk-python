@@ -62,7 +62,11 @@ def metrics_params(
 
 
 class AsyncSandbox:
-    """A sandbox. `box.run(...)` runs a command in it, and its other methods manage it."""
+    """A sandbox is a Linux machine that you run commands in. Get one from `client.sandbox()`.
+
+    Use `run` to run a command, `write` and `read` for files, and `url` to open a port. Running a command,
+    using a file or sending a request to a port wakes a sleeping sandbox, but not a stopped one.
+    """
 
     def __init__(self, client: AsyncIsles, info: SandboxInfo) -> None:
         self._client = client
@@ -70,9 +74,9 @@ class AsyncSandbox:
         self._connection = Connection(self._access)
         self._runner = AsyncRunner(self._connection, Options())
         self.desktop = AsyncDesktop(self._node)
-        """The sandbox's desktop: screenshots and input."""
+        """The sandbox's graphical desktop, for screenshots, mouse and keyboard input."""
         self.env = AsyncEnv(client, lambda: f"{self._path}/env")
-        """The sandbox's own variables and secrets. They override its environments' and apply at its next start."""
+        """Variables and secrets set on this sandbox. They replace those of its environment from its next start."""
 
     def __repr__(self) -> str:
         return f"<AsyncSandbox {self._info.name} {self._info.state}>"
@@ -83,29 +87,41 @@ class AsyncSandbox:
 
     @property
     def health(self) -> Health:
+        """`healthy` when nothing is wrong. `unreachable` means Isles cannot contact the server the sandbox
+        runs on. `refresh()` updates it.
+        """
         return self._info.health
 
     @property
     def operation(self) -> Operation | None:
+        """The change Isles is making to the sandbox, such as `restore`, or None. `refresh()` updates it."""
         return self._info.operation
 
     @property
     def state(self) -> SandboxState:
-        """The state as of the last API call for this sandbox. `refresh()` updates it."""
+        """`running`, `sleeping` or `stopped`, as of the last API call for this sandbox. `refresh()` updates it."""
         return self._info.state
 
     @property
     def info(self) -> SandboxInfo:
+        """All details of the sandbox, such as its size and public ports, as of the last API call. `refresh()`
+        updates them.
+        """
         return self._info
 
     @property
     def ssh(self) -> Ssh:
-        """The SSH address: `ssh -p <port> <user>@<host>`, with a key added through `add_ssh_key`."""
+        """The host, port and user for SSH: `ssh -p <port> <user>@<host>`. Add your public key with
+        `client.add_ssh_key()` first.
+        """
         return self._info.ssh
 
     @property
     def token(self) -> str:
-        """The token for the sandbox's private ports. Send it as `Authorization: Bearer`."""
+        """The token for the sandbox's private ports. Send it as `Authorization: Bearer <token>`.
+
+        Raises `forbidden` if the API key does not have the `sandboxes:use` permission.
+        """
         if self._info.url_token is None:
             raise _may_not_use()
         return self._info.url_token
@@ -135,15 +151,17 @@ class AsyncSandbox:
         return node
 
     async def refresh(self) -> AsyncSandbox:
-        """Fetch the sandbox's current state and a fresh node token."""
+        """Get the sandbox's current details from the API, and return this same object. This does not wake or
+        start the sandbox.
+        """
         await self._call("GET")
         return self
 
     def url(self, port: int, *, with_token: bool = False) -> str:
         """Return the HTTPS URL of a port: `https://<name>--<port>.<domain>/`.
 
-        Ports are private unless exposed, and a request to a private port needs the sandbox's token.
-        `with_token` adds the token to the URL, for opening in a browser.
+        A port is private until you call `expose`, and requests to it need `token`. `with_token=True` adds the
+        token to the URL of a private port, so that it opens in a browser.
         """
         if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
             raise IslesError("invalid", f"{port!r} is not a valid port: use an integer from 1 to 65535")
@@ -167,12 +185,21 @@ class AsyncSandbox:
         on_stdout: Listener | None = None,
         on_stderr: Listener | None = None,
     ) -> AsyncCommand:
-        """Make a command from a template string or a list of arguments. It runs when awaited or read.
+        """Make a command from a template string or a list of arguments. It starts when you await it or read
+        its output.
 
-        `box.run(t"grep {pattern} {path}")` runs a shell script in which the shell reads each
-        interpolated value as text, never as syntax. `box.run(["grep", pattern, path])` runs the
-        program directly. A command that fails raises `ExecError` unless `check=False`. `timeout` is
-        in seconds: the command then receives TERM, and KILL 5 seconds later.
+        `run(t"grep {pattern} {path}")` runs a shell script. The shell reads each inserted value as text,
+        never as syntax. A list becomes one word per item. Template strings need Python 3.14 or later.
+        `run(["grep", pattern, path])` runs the program directly, without a shell.
+
+        By default the command runs in the home directory of the sandbox's default user. `cwd`, `env` and
+        `user` change the working directory, add environment variables and pick another user. `stdin` is the
+        command's input: text, bytes, a file opened for reading, an iterable of chunks, or another command,
+        whose stdout it reads.
+
+        A command that fails raises `ExecError`, or returns its result if you pass `check=False`. `timeout` is
+        in seconds: at the limit the command gets TERM, then KILL 5 seconds later if it is still running.
+        `on_stdout` and `on_stderr` get each chunk of output as bytes when it arrives.
         """
         return self._runner.run(
             command,
@@ -199,7 +226,12 @@ class AsyncSandbox:
         on_stdout: Listener | None = None,
         on_stderr: Listener | None = None,
     ) -> AsyncCommand:
-        """Make a command from a shell script, used as is. Quote any value in it with `quote()`."""
+        """Make a command from a shell script in a plain string, which runs exactly as written. It starts when
+        you await it or read its output.
+
+        Put `quote()` around any value you insert, so that the shell cannot run it as code. The options are
+        the same as for `run`.
+        """
         return self._runner.sh(
             script,
             cwd=cwd,
@@ -221,9 +253,13 @@ class AsyncSandbox:
         check: bool | None = None,
         timeout: float | None = None,
     ) -> AsyncRunner:
-        """Return a runner whose commands have these defaults. A command can override them.
+        """Return a runner: an object that runs commands in the same sandbox with the settings you give it.
 
-        `app = box.using(cwd="/home/user/app", env={"CI": "1"})`, then `await app.run(t"npm test")`.
+        The settings are the working directory, environment variables, user, time limit in seconds, and
+        whether a failed command raises `ExecError`. For example,
+        `app = box.using(cwd="/home/user/app", env={"CI": "1"})`, then `await app.run(["npm", "test"])`. A
+        setting you pass to a single command replaces the runner's, and `env` adds to it. Commands you run on
+        `box` and processes you `spawn` do not use the runner's settings.
         """
         return self._runner.using(cwd=cwd, env=env, user=user, check=check, timeout=timeout)
 
@@ -238,7 +274,12 @@ class AsyncSandbox:
         on_stdout: Listener | None = None,
         on_stderr: Listener | None = None,
     ) -> AsyncProcess:
-        """Start a process without waiting for it. It keeps running after this program exits."""
+        """Start a program in the background and return once it has started, without waiting for it to exit.
+
+        It keeps running after this program exits, and the sandbox does not go to sleep until it ends. `argv`
+        is the program and its arguments, run without a shell. Pass `stdin=True` to write to it later.
+        `on_stdout` and `on_stderr` get each chunk of output as bytes when it arrives.
+        """
         return await self._connection.spawn(
             list(argv), env=env, cwd=cwd, user=user, stdin=stdin, on_stdout=on_stdout, on_stderr=on_stderr
         )
@@ -251,7 +292,11 @@ class AsyncSandbox:
         on_stdout: Listener | None = None,
         on_stderr: Listener | None = None,
     ) -> AsyncProcess:
-        """Follow a process started earlier, by its `process_id`, from output number `from_seq` on."""
+        """Follow a process that is already in the sandbox, by its `process_id`.
+
+        `from_seq` is the number of the first chunk of output you want. The default, 0, gives all the output
+        the sandbox still has, then new output as it arrives.
+        """
         return await self._connection.attach(process_id, from_seq, on_stdout=on_stdout, on_stderr=on_stderr)
 
     async def _node(
@@ -302,7 +347,12 @@ class AsyncSandbox:
             raise IslesError(code, response.text.strip() or response.reason_phrase, status)
 
     async def write(self, path: str, data: str | bytes, *, mode: int | None = None) -> None:
-        """Write a file, creating its directories. `mode` is like `0o644`."""
+        """Write a file, replacing it if it exists. Creates missing directories.
+
+        A relative `path` starts in the home directory of the sandbox's default user. `mode` sets the file's
+        permissions, such as `0o755`. Without it, an existing file keeps its permissions and a new one gets
+        `0o644`.
+        """
         params = {"path": path} if mode is None else {"path": path, "mode": format(mode, "o")}
         await self._node("PUT", "/v1/files", params=params, content=data.encode() if isinstance(data, str) else data)
 
@@ -311,35 +361,43 @@ class AsyncSandbox:
         return (await self._node("GET", "/v1/files", params={"path": path})).content
 
     async def read_text(self, path: str) -> str:
-        """Read a file as UTF-8 text."""
+        """Read a file as UTF-8 text. Raises `not_found` if it does not exist."""
         return (await self.read(path)).decode("utf-8", "replace")
 
     async def fork(self, copies: int | list[str] = 1) -> list[AsyncSandbox]:
-        """Copy the running sandbox, memory included, as a number of copies or under the given names.
+        """Copy the sandbox, with its memory and running processes. Pass a number of copies, or a list of
+        names for them.
 
-        Each copy continues from the same instant with the same files and processes, and has this
-        sandbox's environment.
+        The copies continue from the same point, and this sandbox keeps running. A sleeping sandbox is woken
+        first. A stopped one raises `wrong_state`. Each copy has the same size, environment, variables,
+        outbound access and public HTTPS ports. Makes at most 64 copies.
         """
         body = {"count": copies} if isinstance(copies, int) else {"names": list(copies)}
         data = await self._client._request("POST", f"{self._path}/fork", body)
         return [AsyncSandbox(self._client, info) for info in load(list[SandboxInfo], data["sandboxes"])]
 
     async def stop(self) -> AsyncSandbox:
-        """Shut down the sandbox. Its disk survives, and the next start boots a new guest."""
+        """Shut down the sandbox. This ends all processes and discards memory, but keeps files. It stays off
+        until you start it.
+        """
         await self._connection.close()
         await self._call("POST", "/stop")
         return self
 
     async def start(self) -> AsyncSandbox:
-        """Start a stopped sandbox. It receives its current variables and secrets."""
+        """Start a stopped sandbox, or wake a sleeping one. Returns once it is running.
+
+        A stopped sandbox boots from its disk with the current variables and secrets. Starting a running
+        sandbox does nothing.
+        """
         await self._call("POST", "/start")
         return await self._started()
 
     async def resize(self, size: Literal[1, 2, 4, 8], *, restart: bool = False) -> AsyncSandbox:
-        """Change CPU and memory. Each unit provides 2 vCPUs and 4 GiB of memory.
+        """Change the size to 1, 2, 4 or 8 units. 1 unit is 2 vCPUs and 4 GiB of memory.
 
-        A stopped sandbox stays stopped. For a running or sleeping sandbox, use
-        `restart=True` to end its processes and restart with the same disk.
+        A stopped sandbox stays stopped. A running or sleeping one raises `wrong_state` unless you pass
+        `restart=True`, which ends its processes and restarts it with the same files.
         """
         if type(size) is not int or size not in (1, 2, 4, 8) or not isinstance(restart, bool):
             raise IslesError("invalid", "Expected size 1, 2, 4 or 8 and a boolean restart flag")
@@ -369,7 +427,9 @@ class AsyncSandbox:
         return self
 
     async def sleep(self) -> AsyncSandbox:
-        """Put the running sandbox to sleep now. The next command, file call or request wakes it."""
+        """Put the sandbox to sleep now. The next command, file call or request to a port wakes it, and its
+        processes continue.
+        """
         await self._connection.close()
         await self._node("POST", "/v1/sleep")
         # The node answers once the sandbox is asleep. The API learns of it a moment later.
@@ -379,38 +439,56 @@ class AsyncSandbox:
     async def metrics(
         self, *, range: MetricsRange | None = None, metrics: list[MetricKind] | None = None
     ) -> SandboxMetrics:
-        """Return the sandbox's CPU, memory, network and disk use over the last hour or a longer range.
+        """Get the sandbox's CPU, memory, network and disk use over time. This does not wake the sandbox or
+        keep it awake.
 
-        The request does not wake the sandbox or keep it awake.
+        `range` is the last hour, `1h`, unless you pass `24h`, `7d` or `30d`. `metrics` limits the result to
+        some kinds. Add `connections` to it for the traffic through each connection.
         """
         data = await self._client._request("GET", f"{self._path}/metrics", params=metrics_params(range, metrics))
         return load(SandboxMetrics, data)
 
     async def snapshot(self) -> Snapshot:
-        """Take a snapshot. Create sandboxes from it with `client.sandbox(name, from_snapshot=snapshot.id)`."""
+        """Save a copy of the sandbox. Create new sandboxes from it with
+        `client.sandbox(name, from_snapshot=snapshot.id)`.
+
+        The snapshot of a running sandbox includes its memory. The snapshot of a stopped one has only its
+        files.
+        """
         return load(Snapshot, await self._client._request("POST", f"{self._path}/snapshots"))
 
     async def set_egress(self, policy: Egress | EgressParam) -> AsyncSandbox:
-        """Set the outbound connections the sandbox can make: `{"mode": "deny"}`, or `allow` with `domains`."""
+        """Set which addresses the sandbox can connect to. The change applies immediately.
+
+        Pass `{"mode": "open"}` for all, `{"mode": "deny"}` for none, or
+        `{"mode": "allow", "domains": ["github.com"]}` for only the ones you list. `cidrs` lists IP address
+        ranges.
+        """
         await self._call("PUT", "/egress", egress_body(policy))
         return self
 
     async def set_spend_cap(self, micros: int | None) -> AsyncSandbox:
-        """Set the sandbox's spend cap per calendar month (UTC), in micro-dollars. None removes the cap."""
+        """Set the most the sandbox can cost in a calendar month (UTC), in micro-dollars: 1,000,000 is $1.
+        None removes the cap.
+
+        Isles stops the sandbox when it reaches the cap.
+        """
         await self._call("PATCH", "", {"spend_cap_micros": micros})
         return self
 
     async def set_idle_timeout(self, seconds: int) -> AsyncSandbox:
-        """Set the seconds of inactivity before the sandbox goes to sleep. 0 means it never sleeps."""
+        """Set how many seconds the sandbox stays running without use before it goes to sleep. 0 turns off
+        automatic sleep.
+        """
         await self._call("PATCH", "", {"idle_timeout": seconds})
         return self
 
     async def expose(self, port: int, *, raw: bool = False) -> Port:
-        """Open a port to anyone and return its public address.
+        """Make a port public, so that anyone can open it without a token. Returns the port with its public
+        address.
 
-        By default the port is served over HTTPS at its URL, with no token. With `raw`, for services
-        that are not HTTP, the port gets its own TCP and UDP address, which stays the same while the
-        port is exposed.
+        The port is served over HTTPS at its usual URL. For traffic that is not HTTP, pass `raw=True`: the
+        port gets its own address for TCP and UDP, which stays the same while the port is public.
         """
         await self._call("PUT", f"/ports/{port}", {"kind": "raw" if raw else "https"})
         for entry in self._info.ports:
@@ -419,14 +497,16 @@ class AsyncSandbox:
         raise IslesError("invalid_response", f"the API did not list port {port} as exposed")
 
     async def unexpose(self, port: int) -> None:
-        """Stop exposing a port, over HTTPS or raw."""
+        """Make a public port private again. This works for HTTPS and raw ports."""
         await self._call("DELETE", f"/ports/{port}")
 
     async def delete(self) -> None:
-        """Delete the sandbox and everything in it. Succeeds if it does not exist."""
+        """Delete the sandbox and its files. Snapshots you took of it are kept. Succeeds if the sandbox does
+        not exist.
+        """
         await self._connection.close()
         await self._client._request("DELETE", self._path)
 
     async def close(self) -> None:
-        """Close the connection to the sandbox. Processes in it keep running."""
+        """Close this program's connection to the sandbox. The sandbox and its processes keep running."""
         await self._connection.close()

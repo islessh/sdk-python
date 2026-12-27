@@ -35,7 +35,7 @@ _IN_DOUBLE_QUOTES = re.compile(r'[\\"$`]')
 
 
 class Raw:
-    """Shell text inserted into a command without quoting. Create it with `raw`."""
+    """Shell text that `run` inserts into a command without quoting. Create it with `raw()`."""
 
     __slots__ = ("text",)
 
@@ -50,9 +50,10 @@ class Raw:
 
 
 def raw(text: str) -> Raw:
-    """Mark trusted shell text, such as a glob or a pipe, to interpolate without quoting.
+    """Mark shell text, such as a wildcard or a pipe, so that a template string inserts it without quoting.
 
-    `box.run(t"ls {raw('*.log')}")`. Never pass it untrusted input.
+    For example, `box.run(t"ls {raw('*.log')}")`. Never pass it user input, because the shell runs whatever is
+    in it.
     """
     return Raw(text)
 
@@ -82,7 +83,11 @@ def _quoted(text: str) -> str:
 
 
 def quote(value: object) -> str:
-    """Quote one value so a POSIX shell reads it back as exactly one word. Returns a `Raw` value's text unchanged."""
+    """Quote a value so that a POSIX shell reads it as exactly one word. Use it for values you insert into a
+    `box.sh()` script.
+
+    A `Raw` value is returned unchanged.
+    """
     if isinstance(value, Raw):
         return value.text
     text = _text(value)

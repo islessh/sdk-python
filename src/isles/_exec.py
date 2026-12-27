@@ -47,12 +47,12 @@ def consume(future: asyncio.Future[Any]) -> None:
 
 
 class AsyncProcess:
-    """A process running in a sandbox, from `spawn` or `attach`."""
+    """A process in a sandbox that `spawn` started or `attach` follows. It keeps running if this program exits."""
 
     process_id: int
-    """The process's ID in the sandbox. Pass it to `attach` from any program to follow the process."""
+    """The process's ID in the sandbox. Any program can pass it to `attach` to follow the process."""
     last_seq: int
-    """The sequence number of the last output received. Attaching again continues after it."""
+    """The number of the last chunk of output received. To continue after it later, pass `last_seq + 1` to `attach`."""
 
     def __init__(self, connection: Connection, stream: int, on_stdout: Listener | None, on_stderr: Listener | None):
         loop = asyncio.get_running_loop()
@@ -76,26 +76,32 @@ class AsyncProcess:
         return self._done
 
     async def wait(self) -> Exit:
-        """Wait for the process to exit. Raises `IslesError` if the SDK can no longer follow it."""
+        """Wait for the process to exit, and return its exit status and signal. Raises `IslesError` if the SDK
+        can no longer follow it.
+        """
         return await asyncio.shield(self._exit)
 
     async def write(self, data: str | bytes) -> None:
-        """Send bytes to the process's stdin. Needs `stdin=True` at spawn."""
+        """Write to the process's stdin. Only works if the process was started with `stdin=True`."""
         payload = data.encode() if isinstance(data, str) else bytes(data)
         header = _STREAM.pack(self._stream)
         for at in range(0, len(payload), _STDIN_CHUNK):
             await self._connection._send(header + payload[at : at + _STDIN_CHUNK])
 
     async def close_stdin(self) -> None:
-        """Close the process's stdin. The process then reads end of file."""
+        """Close the process's stdin, so that the process reads end of file."""
         await self._connection._send(json.dumps({"op": "close_stdin", "id": self._stream}))
 
     async def kill(self, signal: int = 15) -> None:
-        """Send a signal to the process's process group: 15 is TERM, 9 is KILL, 2 is INT."""
+        """Send a signal to the process and the child processes in its process group: 15 is TERM, 9 is KILL, 2
+        is INT.
+        """
         await self._connection._send(json.dumps({"op": "signal", "id": self._stream, "signal": signal}))
 
     def detach(self) -> None:
-        """Stop following the process. It keeps running in the sandbox."""
+        """Stop following the process and leave it running in the sandbox. A `wait()` in progress raises
+        `IslesError` with code `detached`.
+        """
         self._connection._forget(self, IslesError("detached", "detached from the process"))
 
     def _output(self, channel: int, chunk: bytes) -> None:

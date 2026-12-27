@@ -83,10 +83,11 @@ async def _pieces(source: Stdin) -> AsyncIterator[bytes]:
 
 
 class AsyncCommand:
-    """A command in a sandbox. It starts when it is first awaited or its output is first read, and runs once.
+    """A command to run in a sandbox. It starts when you first await it or read its output, and runs only
+    once.
 
-    `await command` and `await command.wait()` return a `CommandResult`. A command that fails raises
-    `ExecError` unless it was made with `check=False`.
+    `await command` returns a `CommandResult`. A command that fails raises `ExecError`, unless you made it
+    with `check=False`.
     """
 
     def __init__(
@@ -130,37 +131,40 @@ class AsyncCommand:
 
     @property
     def command(self) -> str:
-        """The script, or the arguments joined by spaces."""
+        """The shell script, or the program and its arguments joined by spaces."""
         return self._label
 
     @property
     def process(self) -> AsyncProcess | None:
-        """The running process, once the command has started."""
+        """The running process, or None if the command has not started."""
         return self._process
 
     def __await__(self) -> Generator[Any, None, CommandResult]:
         return self.wait().__await__()
 
     async def wait(self) -> CommandResult:
-        """Run the command if it has not started, and wait for its result. Cancelling the wait stops the command."""
+        """Run the command if it has not started, and return its exit code, stdout and stderr. Cancelling the
+        wait stops the command.
+        """
         return await self._start()
 
     async def text(self) -> str:
-        """Stdout as text, without the trailing newline."""
+        """Return stdout as text, without the trailing newline. Runs the command if it has not started."""
         stdout = (await self).stdout
         if stdout.endswith("\r\n"):
             return stdout[:-2]
         return stdout[:-1] if stdout.endswith("\n") else stdout
 
     async def json(self) -> Any:
-        """Stdout parsed as JSON."""
+        """Return stdout parsed as JSON. Runs the command if it has not started."""
         return json.loads((await self).stdout)
 
     async def lines(self) -> AsyncIterator[str]:
-        """Stdout line by line as the lines arrive, without line endings.
+        """Yield stdout line by line as each line arrives, without line endings. Starts the command if it has
+        not started.
 
-        Leaving the loop early stops the command with TERM. A failed command raises `ExecError`
-        after the last line, unless it was made with `check=False`.
+        If you leave the loop early, the command is stopped with TERM. A command that fails raises `ExecError`
+        after the last line, unless you made it with `check=False`.
         """
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
         rest = ""
@@ -178,7 +182,9 @@ class AsyncCommand:
         await self
 
     async def kill(self, signal: int = 15) -> None:
-        """Send a signal to the command's process group: 15 is TERM, 9 is KILL, 2 is INT."""
+        """Send a signal to the command and the child processes in its process group: 15 is TERM, 9 is KILL, 2
+        is INT. Raises `not_started` if the command has not started.
+        """
         if self._task is None:
             raise IslesError("not_started", "the command has not started: await it or read its output first")
         await self._kill(signal)
@@ -337,13 +343,18 @@ class AsyncCommand:
             await waiter
 
     async def bytes(self) -> builtins.bytes:
-        """Stdout as bytes, exactly as the command wrote them."""
+        """Return stdout as bytes, exactly as the command wrote it. Runs the command if it has not started."""
         await self
         return b"".join(self._stdout)
 
 
 class AsyncRunner:
-    """Runs commands with default options. `box.using(...)` returns one."""
+    """Runs commands in a sandbox with settings you choose once, such as the working directory. Create one
+    with `box.using()`.
+
+    `app = box.using(cwd="/home/user/app")`, then `await app.run(["npm", "test"])` runs `npm test` in that
+    directory.
+    """
 
     def __init__(self, connection: Connection, options: Options) -> None:
         self._connection = connection
@@ -362,12 +373,15 @@ class AsyncRunner:
         on_stdout: Listener | None = None,
         on_stderr: Listener | None = None,
     ) -> AsyncCommand:
-        """Make a command from a template string or a list of arguments. It runs when awaited or read.
+        """Make a command that uses the runner's settings, from a template string or a list of arguments. It
+        starts when you await it or read its output.
 
-        With a template string, `t"grep {pattern} {path}"`, the command is a shell script. The shell
-        reads each interpolated value as text, never as syntax: a value becomes one quoted word, or is
-        escaped for the quotes it is written inside. With a list, the program runs directly with exactly
-        those arguments. `cwd`, `env`, `user`, `check` and `timeout` (seconds) override the runner's.
+        `run(t"grep {pattern} {path}")` runs a shell script. The shell reads each inserted value as text,
+        never as syntax. A list becomes one word per item. Template strings need Python 3.14 or later.
+        `run(["grep", pattern, path])` runs the program directly, without a shell.
+
+        `cwd`, `user`, `check` and `timeout` replace the runner's settings for this command. `env` adds to the
+        runner's variables. `timeout` is in seconds.
         """
         if isinstance(command, str):
             raise TypeError(
@@ -398,7 +412,13 @@ class AsyncRunner:
         on_stdout: Listener | None = None,
         on_stderr: Listener | None = None,
     ) -> AsyncCommand:
-        """Make a command from a shell script, used as is. Quote any value in it with `quote()`."""
+        """Make a command from a shell script in a plain string, which runs exactly as written. It starts when
+        you await it or read its output.
+
+        Put `quote()` around any value you insert, so that the shell cannot run it as code. `cwd`, `user`,
+        `check` and `timeout` replace the runner's settings for this command. `env` adds to the runner's
+        variables. `timeout` is in seconds.
+        """
         if not isinstance(script, str):
             raise TypeError(f"sh() takes a str, not {type(script).__name__}")
         options = self._options.layer(cwd, env, user, check, timeout)
@@ -413,5 +433,8 @@ class AsyncRunner:
         check: bool | None = None,
         timeout: float | None = None,
     ) -> AsyncRunner:
-        """Return a runner that adds these defaults to this one's. Environment variables merge, the rest replace."""
+        """Return a new runner with this runner's settings and the ones you pass.
+
+        Variables in `env` are added to this runner's. Every other setting you pass replaces this runner's.
+        """
         return AsyncRunner(self._connection, self._options.layer(cwd, env, user, check, timeout))
