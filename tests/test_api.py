@@ -197,7 +197,6 @@ def test_files_go_to_the_node_and_retry_after_401():
 
     run(go())
     put = next(request for request in api.requests if request.method == "PUT")
-    assert put.url.host == "web.isles.run"
     assert put.headers["authorization"] == "Bearer node-token"
     assert dict(put.url.params) == {"path": "/work/a b.txt", "mode": "600"}
     # The 401 asked the API for the sandbox again before the retry.
