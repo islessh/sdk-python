@@ -23,7 +23,7 @@ from ._resources import (
     present,
     require_https,
 )
-from ._sandbox import AsyncSandbox, egress_body, metrics_params
+from ._sandbox import AsyncSandbox, check_size, egress_body, metrics_params
 from ._version import __version__
 from .control import AsyncControl
 from .types import (
@@ -167,12 +167,14 @@ class AsyncIsles:
         always creates a sandbox and generates its name. Raises `name_taken` if another organization uses the
         name.
 
-        The options apply only when the sandbox is created. `size` is in units, 1 by default: 1 unit is 2
-        vCPUs and 4 GiB of memory, and 2 units are recommended for coding agents. `idle_timeout` is how many
+        The options apply only when the sandbox is created. `size` defaults to 2 units. Each unit
+        gives you 1 vCPU and 2 GiB of memory. Use 4 units for coding agents. `idle_timeout` is how many
         seconds it stays running without use before it goes to sleep, 1800 by default. `environment` names the
         environment whose variables, secrets and connections it gets, instead of `default`. `from_snapshot` is
         the ID of a snapshot to start from. `egress` sets which addresses it can connect to, all by default.
         """
+        if size is not None:
+            check_size(size)
         body = present(
             {
                 "size": size,

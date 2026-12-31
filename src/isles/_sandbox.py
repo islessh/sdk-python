@@ -42,6 +42,11 @@ def _may_not_use() -> IslesError:
     return IslesError("forbidden", "this action requires the sandboxes:use permission", 403)
 
 
+def check_size(size: int) -> None:
+    if type(size) is not int or size not in (1, 2, 4, 8):
+        raise IslesError("invalid", "Expected size 1, 2, 4 or 8")
+
+
 def egress_body(policy: Egress | EgressParam) -> dict[str, Any]:
     if isinstance(policy, Egress):
         return present(asdict(policy))
@@ -394,13 +399,14 @@ class AsyncSandbox:
         return await self._started()
 
     async def resize(self, size: Literal[1, 2, 4, 8], *, restart: bool = False) -> AsyncSandbox:
-        """Change the size to 1, 2, 4 or 8 units. 1 unit is 2 vCPUs and 4 GiB of memory.
+        """Change the size to 1, 2, 4 or 8 units. 1 unit is 1 vCPU and 2 GiB of memory.
 
         A stopped sandbox stays stopped. A running or sleeping one raises `wrong_state` unless you pass
         `restart=True`, which ends its processes and restarts it with the same files.
         """
-        if type(size) is not int or size not in (1, 2, 4, 8) or not isinstance(restart, bool):
-            raise IslesError("invalid", "Expected size 1, 2, 4 or 8 and a boolean restart flag")
+        check_size(size)
+        if not isinstance(restart, bool):
+            raise IslesError("invalid", "Expected a boolean restart flag")
         previous = self.info.size
         await self._call("PATCH", "", {"size": size, "restart": restart})
         if self.info.size != previous:

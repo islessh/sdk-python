@@ -267,7 +267,7 @@ Create = TypedDict(
         "environment": NotRequired[str | None],
         "from_snapshot": NotRequired[str | None],
         "idle_timeout": NotRequired[int | None],
-        "size": NotRequired[int | None],
+        "size": NotRequired[Literal[1, 2, 4, 8] | None],
     },
 )
 
@@ -461,7 +461,7 @@ Fork = TypedDict(
 GithubCallback = TypedDict(
     "GithubCallback",
     {
-        "code": str,
+        "code": NotRequired[str | None],
         "installation_id": NotRequired[int | None],
         "state": str,
     },
@@ -476,12 +476,38 @@ GithubInstall = TypedDict(
     },
 )
 
+GithubInstallation = TypedDict(
+    "GithubInstallation",
+    {
+        "account": str,
+        "installation_id": int,
+    },
+)
+
+GithubInstallations = TypedDict(
+    "GithubInstallations",
+    {
+        "expires_at": str,
+        "installations": list[GithubInstallation],
+        "state": str,
+        "url": str,
+    },
+)
+
 GithubSetup = TypedDict(
     "GithubSetup",
     {
         "connection": str,
         "permissions": NotRequired[dict[str, str] | dict[str, str]],
         "repositories": list[str],
+    },
+)
+
+GithubSignIn = TypedDict(
+    "GithubSignIn",
+    {
+        "code": str,
+        "state": str,
     },
 )
 
@@ -994,7 +1020,7 @@ Update = TypedDict(
     {
         "idle_timeout": NotRequired[int | None],
         "restart": NotRequired[bool],
-        "size": NotRequired[int | None],
+        "size": NotRequired[Literal[1, 2, 4, 8] | None],
         "spend_cap_micros": NotRequired[int | None],
     },
 )
@@ -1068,6 +1094,7 @@ GithubInstallQuery = TypedDict(
     "GithubInstallQuery",
     {
         "connection": NotRequired[str],
+        "sign_in": NotRequired[bool],
     },
 )
 
@@ -1250,6 +1277,9 @@ class AsyncControl:
 
     async def finish_github_install(self, *, body: GithubCallback) -> ConnectionInfo:
         return cast(ConnectionInfo, await self._request("POST", "/v1/github/install", body))
+
+    async def github_installations(self, *, body: GithubSignIn) -> GithubInstallations:
+        return cast(GithubInstallations, await self._request("POST", "/v1/github/installations", body))
 
     async def list_keys(self) -> Keys:
         return cast(Keys, await self._request("GET", "/v1/keys", None))
@@ -1486,6 +1516,9 @@ class Control:
 
     def finish_github_install(self, *, body: GithubCallback) -> ConnectionInfo:
         return cast(ConnectionInfo, self._request("POST", "/v1/github/install", body))
+
+    def github_installations(self, *, body: GithubSignIn) -> GithubInstallations:
+        return cast(GithubInstallations, self._request("POST", "/v1/github/installations", body))
 
     def list_keys(self) -> Keys:
         return cast(Keys, self._request("GET", "/v1/keys", None))

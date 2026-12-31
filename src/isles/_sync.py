@@ -890,7 +890,7 @@ class Sandbox:
         return self
 
     def resize(self, size: Literal[1, 2, 4, 8], *, restart: bool = False) -> Sandbox:
-        """Change the size to 1, 2, 4 or 8 units. 1 unit is 2 vCPUs and 4 GiB of memory.
+        """Change the size to 1, 2, 4 or 8 units. 1 unit is 1 vCPU and 2 GiB of memory.
 
         A stopped sandbox stays stopped. A running or sleeping one raises `wrong_state` unless you pass
         `restart=True`, which ends its processes and restarts it with the same files.
@@ -1027,8 +1027,8 @@ class Isles:
         always creates a sandbox and generates its name. Raises `name_taken` if another organization uses the
         name.
 
-        The options apply only when the sandbox is created. `size` is in units, 1 by default: 1 unit is 2
-        vCPUs and 4 GiB of memory, and 2 units are recommended for coding agents. `idle_timeout` is how many
+        The options apply only when the sandbox is created. `size` defaults to 2 units. Each unit
+        gives you 1 vCPU and 2 GiB of memory. Use 4 units for coding agents. `idle_timeout` is how many
         seconds it stays running without use before it goes to sleep, 1800 by default. `environment` names the
         environment whose variables, secrets and connections it gets, instead of `default`. `from_snapshot` is
         the ID of a snapshot to start from. `egress` sets which addresses it can connect to, all by default.

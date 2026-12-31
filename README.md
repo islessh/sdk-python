@@ -30,7 +30,7 @@ box.delete()
 To reuse a sandbox, give it a name. `isle("acme-dev")` returns the existing sandbox or creates it. Names are globally unique.
 
 ```python
-box = isle("acme-dev", size=2, idle_timeout=900)
+box = isle("acme-dev", size=4, idle_timeout=900)
 ```
 
 ## Run commands

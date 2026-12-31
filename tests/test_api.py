@@ -229,7 +229,7 @@ def test_resize_stopped_keeps_identity_and_hold():
         assert box.state == "stopped" and box.info.size == 2
         assert box.info.abuse_hold and box.info.abuse_hold.reason == "flood"
         with pytest.raises(IslesError, match="Expected size"):
-            box.resize(3)  # type: ignore[arg-type]
+            box.resize(16)  # type: ignore[arg-type]
     assert [r.method for r in api.requests] == ["GET", "PATCH"]
     assert api.body() == {"size": 2, "restart": False}
 
@@ -250,7 +250,7 @@ def test_async_resize_requires_restart_and_waits_for_boot():
         box = await client(api).get("web")
         with pytest.raises(IslesError, match="stop first"):
             await box.resize(4)
-        assert box.info.size == 1
+        assert box.info.size == 2
         assert await box.resize(4, restart=True) is box
         assert box.state == "running" and box.info.size == 4
 

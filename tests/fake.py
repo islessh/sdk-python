@@ -15,6 +15,7 @@ from isles import AsyncIsles
 
 
 def sandbox_json(name: str = "web", node_url: str = "http://127.0.0.1:9", **extra: Any) -> dict[str, Any]:
+    size = extra.get("size", 2)
     info: dict[str, Any] = {
         "name": name,
         "id": f"machine-{name}",
@@ -30,9 +31,9 @@ def sandbox_json(name: str = "web", node_url: str = "http://127.0.0.1:9", **extr
         "ssh": {"host": "ssh.isles.run", "port": 22, "user": name, "host_keys": []},
         "egress": {"mode": "open"},
         "idle_timeout": 0,
-        "size": 1,
-        "vcpus": 2,
-        "memory_mib": 4096,
+        "size": size,
+        "vcpus": size,
+        "memory_mib": size * 2048,
         "created_at": "2026-01-01T00:00:00Z",
         "environment": "default",
         "spend_cap_micros": None,
